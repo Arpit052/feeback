@@ -18,6 +18,7 @@ FeeBack is a Soroban contract on Stellar that makes the refund automatic.
 
 - Parents in India pay in rupees, not crypto. A real version needs an on-ramp so a parent can pay by UPI with a stablecoin underneath. This demo uses test XLM.
 - It does not judge teaching quality. A family that is unhappy with the classes still has to leave to get the unused months back.
+- Storage lives for the network's default time. A real deployment would extend it, for example with `stellar contract extend`, for courses longer than that.
 - Testnet only. It is not legal advice and has not been audited.
 
 ## Run it

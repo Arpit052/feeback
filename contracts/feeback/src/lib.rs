@@ -12,10 +12,6 @@ use soroban_sdk::{
     Address, Env,
 };
 
-const DAY: u32 = 17_280;
-const TTL_THRESHOLD: u32 = DAY * 30;
-const TTL_EXTEND: u32 = DAY * 365;
-
 #[contracterror]
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[repr(u32)]
@@ -259,21 +255,15 @@ fn enrollment(env: &Env, id: u32) -> Result<Enrollment, Error> {
 fn next(env: &Env, key: Key) -> u32 {
     let id: u32 = env.storage().instance().get(&key).unwrap_or(0);
     env.storage().instance().set(&key, &(id + 1));
-    env.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
     id
 }
 
 fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: Key) -> Option<T> {
-    let v = env.storage().persistent().get(&key);
-    if v.is_some() {
-        env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
-    }
-    v
+    env.storage().persistent().get(&key)
 }
 
 fn put<T: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: Key, value: &T) {
     env.storage().persistent().set(&key, value);
-    env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
 }
 
 
