@@ -1,13 +1,11 @@
-// Uploads the contract to testnet, runs the demo story and records the proof.
-// Usage: node --experimental-strip-types scripts/demo.ts <path-to-wasm>
-import { readFileSync, writeFileSync } from "node:fs";
+// Runs the demo story on testnet against an uploaded contract and records the proof.
+// Usage: WASM_HASH=<hash from `stellar contract upload`> node --experimental-strip-types scripts/demo.ts
+import { writeFileSync } from "node:fs";
 import * as chain from "../src/chain.ts";
 import { runScenario, type Step } from "../src/scenario.ts";
 
-const wasm = readFileSync(process.argv[2]);
-const deployer = await chain.newFundedAccount();
-const wasmHash = await chain.uploadWasm(deployer, wasm);
-console.log("wasm hash", wasmHash);
+const wasmHash = process.env.WASM_HASH?.trim() ?? "";
+if (!/^[0-9a-f]{64}$/.test(wasmHash)) throw new Error("Set WASM_HASH to the uploaded contract's hash");
 
 const steps: Step[] = [];
 const contractId = await runScenario(wasmHash, {

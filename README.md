@@ -25,9 +25,10 @@ FeeBack is a Soroban contract on Stellar that makes the refund automatic.
 ```bash
 cargo test                                   # contract tests
 rustup target add wasm32v1-none
-cargo build --release --target wasm32v1-none
+stellar contract build                       
 cd web && npm ci
-node --experimental-strip-types scripts/demo.ts ../target/wasm32v1-none/release/feeback.wasm
+stellar contract upload --wasm ../target/wasm32v1-none/release/feeback.wasm --source <key> --network testnet
+WASM_HASH=<printed hash> node --experimental-strip-types scripts/demo.ts
 npm run dev                                  # web demo
 ```
 

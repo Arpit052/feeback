@@ -37,7 +37,13 @@ async function build(source: string, op: xdr.Operation) {
 }
 
 async function send(kp: Keypair, op: xdr.Operation) {
-  const tx = await server.prepareTransaction(await build(kp.publicKey(), op));
+  const raw = await build(kp.publicKey(), op);
+  const sim = await server.simulateTransaction(raw);
+  if (rpc.Api.isSimulationError(sim)) throw new Error(`Simulation failed: ${sim.error}`);
+  if (rpc.Api.isSimulationSuccess(sim) && BigInt(sim.minResourceFee) > 100n * XLM) {
+    throw new Error(`Network asked for an unusually high fee (${sim.minResourceFee} stroops)`);
+  }
+  const tx = rpc.assembleTransaction(raw, sim).build();
   tx.sign(kp);
   const sent = await server.sendTransaction(tx);
   if (sent.status !== "PENDING") throw new Error(`Transaction rejected: ${sent.status}`);
@@ -46,11 +52,6 @@ async function send(kp: Keypair, op: xdr.Operation) {
     throw new Error(`Transaction ${sent.hash} ended as ${done.status}`);
   }
   return { hash: sent.hash, value: done.returnValue };
-}
-
-export async function uploadWasm(kp: Keypair, wasm: Uint8Array): Promise<string> {
-  const { value } = await send(kp, Operation.uploadContractWasm({ wasm: wasm as never }));
-  return Array.from(scValToNative(value!) as Uint8Array, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export async function deploy(kp: Keypair, wasmHash: string) {

@@ -31,11 +31,16 @@ jobs:
           echo "$HOME/stellar" >> "$GITHUB_PATH"
           ./stellar --version
       - run: stellar contract build
-      - run: ls -l target/wasm32v1-none/release/*.wasm
       - run: npm ci
         working-directory: web
-      - name: Deploy and run the demo on testnet
-        run: node --experimental-strip-types scripts/demo.ts ../target/wasm32v1-none/release/feeback.wasm
+      - name: Upload the contract to testnet
+        run: |
+          stellar keys generate deployer --network testnet --fund
+          stellar contract upload --wasm target/wasm32v1-none/release/feeback.wasm \
+            --source deployer --network testnet | tail -1 > wasm_hash.txt
+          cat wasm_hash.txt
+      - name: Run the demo on testnet
+        run: WASM_HASH=$(cat ../wasm_hash.txt) node --experimental-strip-types scripts/demo.ts
         working-directory: web
       - run: npm run build
         working-directory: web
