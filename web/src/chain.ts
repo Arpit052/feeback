@@ -35,7 +35,11 @@ const CONTRACT_ERRORS: Record<number, string> = {
 };
 
 export class ChainError extends Error {
-  constructor(message: string, readonly code?: number) { super(message); }
+  readonly code?: number;
+  constructor(message: string, code?: number) {
+    super(message);
+    this.code = code;
+  }
 }
 
 function explain(raw: string): ChainError {
