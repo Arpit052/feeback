@@ -1,0 +1,42 @@
+name: test, deploy to testnet, publish demo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["contracts/**", "web/**", ".github/workflows/**"]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency: testnet
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: rustup target add wasm32v1-none
+      - run: cargo test
+      - run: cargo build --release --target wasm32v1-none
+      - run: npm ci
+        working-directory: web
+      - name: Deploy and run the demo on testnet
+        run: node --experimental-strip-types scripts/demo.ts ../target/wasm32v1-none/release/feeback.wasm
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - name: Save testnet proof
+        run: |
+          git config user.name "Arpit052"
+          git config user.email "Arpit052@users.noreply.github.com"
+          git add PROOF.md web/src/deployment.json
+          git commit -m "Update testnet deployment" || exit 0
+          git push
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: web/dist }
+      - id: pages
+        uses: actions/deploy-pages@v4

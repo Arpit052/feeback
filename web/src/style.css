@@ -1,0 +1,27 @@
+:root{--bg:#f4efe6;--ink:#1d2320;--mute:#646b65;--card:#fffdf8;--line:#ddd5c6;--accent:#0f6b4f;--warn:#b4441c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:40px 20px 80px}
+.brand{font:700 20px Georgia,serif;color:var(--accent);margin:0 0 24px}
+.brand span{color:var(--mute);font-weight:400;margin-left:6px}
+h1{font:700 clamp(32px,6vw,54px)/1.08 Georgia,serif;margin:0 0 16px;max-width:14ch}
+.lede{font-size:19px;max-width:52ch;color:var(--mute)}
+button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:14px 26px;font:600 16px system-ui;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+button:focus-visible,a:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+.note{font-size:13px;color:var(--mute)}
+#panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:32px 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card.won{border-color:var(--accent);border-width:2px}
+.card h2{font:700 20px Georgia,serif;margin:0 0 8px}
+.card dl{display:grid;grid-template-columns:auto auto;gap:4px;margin:0;font-size:14px}
+.card dt{color:var(--mute)}.card dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.bad{color:var(--warn);font-weight:600}
+#log{list-style:none;padding:0}
+#log li{border-top:1px solid var(--line);padding:10px 0;display:flex;justify-content:space-between;gap:16px}
+a{color:var(--accent);white-space:nowrap}
+#contract{font-size:14px;overflow-wrap:anywhere}
+#panels{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.month{grid-column:1/-1;margin:0;font-weight:600;color:var(--mute)}
+.big{font:700 30px Georgia,serif;margin:4px 0;font-variant-numeric:tabular-nums}
+.card .note{margin:0}

@@ -1,0 +1,281 @@
+//! FeeBack: coaching fees that come back when a student leaves.
+//!
+//! A parent pays the whole course fee into this contract instead of to the
+//! institute. The institute is paid one month at a time, for months already
+//! taught. If the student leaves, the institute keeps the months used so far
+//! (the current month counts as used) and the rest goes straight back to the
+//! parent in the same transaction. This is the pro-rata refund rule from
+//! India's 2024 coaching-centre guidelines, enforced by code.
+#![no_std]
+use soroban_sdk::{
+    contract, contracterror, contractevent, contractimpl, contracttype, token,
+    Address, Env,
+};
+
+const DAY: u32 = 17_280;
+const TTL_THRESHOLD: u32 = DAY * 30;
+const TTL_EXTEND: u32 = DAY * 365;
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, PartialEq)]
+#[repr(u32)]
+pub enum Error {
+    BadCourse = 1,
+    NoCourse = 2,
+    NoEnrollment = 3,
+    CourseClosed = 4,
+    AlreadyLeft = 5,
+    NothingDue = 6,
+}
+
+#[contracttype]
+#[derive(Clone)]
+pub struct Course {
+    pub institute: Address,
+    pub token: Address,
+    pub monthly_fee: i128,
+    pub months: u32,
+    /// Length of one month in seconds (short in the demo).
+    pub period: u64,
+    pub closed_at: Option<u64>,
+}
+
+#[contracttype]
+#[derive(Clone)]
+pub struct Enrollment {
+    pub course: u32,
+    pub parent: Address,
+    pub start: u64,
+    /// Months already paid to the institute.
+    pub paid_months: u32,
+    /// Months the institute is entitled to once the student has left.
+    pub final_months: Option<u32>,
+    pub refunded: i128,
+}
+
+/// What would happen if the parent pressed "leave" right now.
+#[contracttype]
+#[derive(Clone)]
+pub struct Quote {
+    pub months_used: u32,
+    pub to_institute: i128,
+    pub refund: i128,
+}
+
+#[contracttype]
+enum Key {
+    Courses,
+    Enrollments,
+    Course(u32),
+    Enrollment(u32),
+}
+
+#[contractevent]
+pub struct Enrolled {
+    #[topic]
+    pub enrollment: u32,
+    pub course: u32,
+    pub parent: Address,
+    pub paid: i128,
+}
+
+#[contractevent]
+pub struct Released {
+    #[topic]
+    pub enrollment: u32,
+    pub months: u32,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct Refunded {
+    #[topic]
+    pub enrollment: u32,
+    pub months_used: u32,
+    pub refund: i128,
+}
+
+#[contractevent]
+pub struct Closed {
+    #[topic]
+    pub course: u32,
+    pub at: u64,
+}
+
+#[contract]
+pub struct FeeBack;
+
+#[contractimpl]
+impl FeeBack {
+    pub fn create_course(
+        env: Env,
+        institute: Address,
+        token: Address,
+        monthly_fee: i128,
+        months: u32,
+        period: u64,
+    ) -> Result<u32, Error> {
+        institute.require_auth();
+        if monthly_fee <= 0 || !(1..=60).contains(&months) || period == 0 {
+            return Err(Error::BadCourse);
+        }
+        if monthly_fee.checked_mul(months as i128).is_none() {
+            return Err(Error::BadCourse);
+        }
+        let id = next(&env, Key::Courses);
+        put(&env, Key::Course(id), &Course { institute, token, monthly_fee, months, period, closed_at: None });
+        Ok(id)
+    }
+
+    /// The parent pays the full course fee into the contract.
+    pub fn enroll(env: Env, parent: Address, course_id: u32) -> Result<u32, Error> {
+        parent.require_auth();
+        let c = course(&env, course_id)?;
+        if c.closed_at.is_some() {
+            return Err(Error::CourseClosed);
+        }
+        let total = c.monthly_fee * c.months as i128;
+        token::Client::new(&env, &c.token).transfer(&parent, env.current_contract_address(), &total);
+        let id = next(&env, Key::Enrollments);
+        put(&env, Key::Enrollment(id), &Enrollment {
+            course: course_id,
+            parent: parent.clone(),
+            start: env.ledger().timestamp(),
+            paid_months: 0,
+            final_months: None,
+            refunded: 0,
+        });
+        Enrolled { enrollment: id, course: course_id, parent, paid: total }.publish(&env);
+        Ok(id)
+    }
+
+    /// Pays the institute for months already taught. Anyone may call it.
+    pub fn release(env: Env, enrollment_id: u32) -> Result<i128, Error> {
+        let mut e = enrollment(&env, enrollment_id)?;
+        let c = course(&env, e.course)?;
+        let earned = e.final_months.unwrap_or_else(|| completed(&env, &c, &e));
+        let amount = pay_institute(&env, &c, &mut e, earned);
+        if amount == 0 {
+            return Err(Error::NothingDue);
+        }
+        put(&env, Key::Enrollment(enrollment_id), &e);
+        Released { enrollment: enrollment_id, months: e.paid_months, amount }.publish(&env);
+        Ok(amount)
+    }
+
+    /// The student leaves. The institute keeps the months used, including the
+    /// current one, and the parent gets the rest back at once. After the
+    /// institute closes a course, anyone can trigger this for any family.
+    pub fn leave(env: Env, enrollment_id: u32) -> Result<i128, Error> {
+        let mut e = enrollment(&env, enrollment_id)?;
+        let c = course(&env, e.course)?;
+        if e.final_months.is_some() {
+            return Err(Error::AlreadyLeft);
+        }
+        if c.closed_at.is_none() {
+            e.parent.require_auth();
+        }
+        let used = used_on_exit(&env, &c, &e);
+        pay_institute(&env, &c, &mut e, used);
+        let refund = c.monthly_fee * (c.months - used) as i128;
+        if refund > 0 {
+            token::Client::new(&env, &c.token).transfer(&env.current_contract_address(), &e.parent, &refund);
+        }
+        e.final_months = Some(used);
+        e.refunded = refund;
+        put(&env, Key::Enrollment(enrollment_id), &e);
+        Refunded { enrollment: enrollment_id, months_used: used, refund }.publish(&env);
+        Ok(refund)
+    }
+
+    /// The institute stops teaching the course. From now on it is owed only
+    /// the months it finished, and every family can be refunded the rest.
+    pub fn close_course(env: Env, course_id: u32) -> Result<(), Error> {
+        let mut c = course(&env, course_id)?;
+        c.institute.require_auth();
+        if c.closed_at.is_some() {
+            return Err(Error::CourseClosed);
+        }
+        let at = env.ledger().timestamp();
+        c.closed_at = Some(at);
+        put(&env, Key::Course(course_id), &c);
+        Closed { course: course_id, at }.publish(&env);
+        Ok(())
+    }
+
+    pub fn quote(env: Env, enrollment_id: u32) -> Result<Quote, Error> {
+        let e = enrollment(&env, enrollment_id)?;
+        let c = course(&env, e.course)?;
+        let used = e.final_months.unwrap_or_else(|| used_on_exit(&env, &c, &e));
+        let refund = if e.final_months.is_some() { 0 } else { c.monthly_fee * (c.months - used) as i128 };
+        Ok(Quote { months_used: used, to_institute: c.monthly_fee * used as i128, refund })
+    }
+
+    pub fn course(env: Env, course_id: u32) -> Result<Course, Error> {
+        course(&env, course_id)
+    }
+
+    pub fn enrollment(env: Env, enrollment_id: u32) -> Result<Enrollment, Error> {
+        enrollment(&env, enrollment_id)
+    }
+}
+
+/// Months fully taught, counting only up to the closing time if closed.
+fn completed(env: &Env, c: &Course, e: &Enrollment) -> u32 {
+    let now = c.closed_at.unwrap_or(env.ledger().timestamp());
+    let m = now.saturating_sub(e.start) / c.period;
+    m.min(c.months as u64) as u32
+}
+
+/// Months charged when leaving: the current month counts, unless the
+/// institute closed the course, in which case only finished months count.
+fn used_on_exit(env: &Env, c: &Course, e: &Enrollment) -> u32 {
+    let done = completed(env, c, e);
+    if c.closed_at.is_some() {
+        done
+    } else {
+        (done + 1).min(c.months)
+    }
+}
+
+fn pay_institute(env: &Env, c: &Course, e: &mut Enrollment, months: u32) -> i128 {
+    if months <= e.paid_months {
+        return 0;
+    }
+    let amount = c.monthly_fee * (months - e.paid_months) as i128;
+    token::Client::new(env, &c.token).transfer(&env.current_contract_address(), &c.institute, &amount);
+    e.paid_months = months;
+    amount
+}
+
+fn course(env: &Env, id: u32) -> Result<Course, Error> {
+    get(env, Key::Course(id)).ok_or(Error::NoCourse)
+}
+
+fn enrollment(env: &Env, id: u32) -> Result<Enrollment, Error> {
+    get(env, Key::Enrollment(id)).ok_or(Error::NoEnrollment)
+}
+
+fn next(env: &Env, key: Key) -> u32 {
+    let id: u32 = env.storage().instance().get(&key).unwrap_or(0);
+    env.storage().instance().set(&key, &(id + 1));
+    env.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
+    id
+}
+
+fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: Key) -> Option<T> {
+    let v = env.storage().persistent().get(&key);
+    if v.is_some() {
+        env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+    }
+    v
+}
+
+fn put<T: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: Key, value: &T) {
+    env.storage().persistent().set(&key, value);
+    env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+}
+
+
+#[cfg(test)]
+mod test;
