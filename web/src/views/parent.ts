@@ -7,6 +7,9 @@ import { wallet } from "../wallet.ts";
 
 const CONTRACT = (deployment as { contractId?: string }).contractId ?? "";
 const leftAtKey = (e: number) => `feeback.leftAt.${CONTRACT}.${e}`;
+const leftTxKey = (e: number) => `feeback.leftTx.${CONTRACT}.${e}`;
+const saved = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private browsing */ } };
 
 export function renderParent(root: HTMLElement, courseId: number | null) {
   root.innerHTML = `<div class="cover slim">${topbar("parent", { label: "Parent test wallet" })}</div>
@@ -73,6 +76,8 @@ class CourseView {
   private mine?: { id: number; e: chain.Enrollment };
   private drawn = "";
   private busy = false;
+  /** The leave confirmation stays open across redraws, so a new month never swallows a click. */
+  private confirming = false;
 
   constructor(private body: HTMLElement, private me: Keypair, private id: number, private chip: () => Promise<void>) {}
 
@@ -135,14 +140,17 @@ class CourseView {
   }
 
   private passbook(c: chain.Course, eid: number, e: chain.Enrollment) {
+    const leftAt = saved(leftAtKey(eid));
     const s = standing(c, e);
+    // After leaving, months are labelled as they stood at the moment of leaving.
+    const taughtByLeave = s.left && leftAt ? standing(c, e, Number(leftAt)).completed : s.completed;
     const fee = c.monthly_fee, start = Number(e.start), period = Number(c.period);
     let held = s.total;
     const rows: string[] = [`<tr><td>${when(start)}</td><td>Fee paid in, ${c.months} months</td><td class="n out"></td><td class="n back"></td><td class="n">${xlm(held)}</td></tr>`];
     for (let m = 1; m <= e.paid_months; m++) {
       held -= fee;
       const at = Math.min(start + m * period, Date.now() / 1000);
-      rows.push(`<tr><td>${when(at)}</td><td>Month ${m} ${m <= s.completed ? "taught" : "counted on leaving"}</td><td class="n out">${xlm(fee)}</td><td class="n back"></td><td class="n">${xlm(held)}</td></tr>`);
+      rows.push(`<tr><td>${when(at)}</td><td>Month ${m} ${m <= taughtByLeave ? "taught" : "counted on leaving"}</td><td class="n out">${xlm(fee)}</td><td class="n back"></td><td class="n">${xlm(held)}</td></tr>`);
     }
     if (!s.left) {
       for (let m = e.paid_months + 1; m <= s.completed; m++) {
@@ -150,14 +158,13 @@ class CourseView {
       }
       if (s.current) rows.push(`<tr class="now"><td>Now</td><td>Month ${s.current} of ${c.months} in progress</td><td class="n"></td><td class="n"></td><td class="n">${xlm(held)}</td></tr>`);
     } else {
-      let leftAt: string | null = null;
-      try { leftAt = localStorage.getItem(leftAtKey(eid)); } catch { /* ignore */ }
       rows.push(`<tr class="refund"><td>${leftAt ? when(Number(leftAt)) : "–"}</td><td>Refund, months ${e.final_months! + 1} to ${c.months}</td><td class="n out"></td><td class="n back">${xlm(e.refunded)}</td><td class="n">${xlm(s.held)}</td></tr>`);
     }
 
     const side = s.left
       ? `<p class="meter-label">You left the course</p><p class="meter back">${xlm(e.refunded)}</p>
-         <p class="meter-sub">came back to your wallet. The institute kept ${xlm(fee * BigInt(e.final_months!))} for ${e.final_months} month${e.final_months === 1 ? "" : "s"}.</p>`
+         <p class="meter-sub">came back to your wallet. The institute kept ${xlm(fee * BigInt(e.final_months!))} for ${e.final_months} month${e.final_months === 1 ? "" : "s"}.</p>
+         ${saved(leftTxKey(eid)) ? `<p class="status ok">${txLink(saved(leftTxKey(eid))!)}</p>` : ""}`
       : s.closed
       ? `<p class="meter-label">The institute closed this course</p><p class="meter">${xlm(s.refundIfLeave)}</p>
          <p class="meter-sub">is yours to take back, for every month not taught.</p>
@@ -167,7 +174,7 @@ class CourseView {
       : `<p class="meter-label">If your child leaves now</p><p class="meter" id="meter">${xlm(s.refundIfLeave)}</p>
          <p class="meter-sub">comes back to you at once. Month ${s.current} counts as taught. <span id="clock"></span></p>
          <button class="btn gold" id="leave" type="button">Leave the course…</button>
-         <div class="confirm" id="confirm" hidden>
+         <div class="confirm" id="confirm" ${this.confirming ? "" : "hidden"}>
            <p><b>Leave ${esc(c.name)}?</b> Month ${s.current} counts as taught, so ${xlm(s.refundIfLeave)} goes back to your wallet now. This enrollment then ends.</p>
            <button class="btn gold" id="leave-yes" type="button">Leave and take back ${xlm(s.refundIfLeave)}</button>
            <button class="btn line" id="leave-no" type="button">Stay in the course</button>
@@ -191,6 +198,7 @@ class CourseView {
   }
 
   tickClock() {
+    if (this.busy) return;
     const clock = this.body.querySelector<HTMLElement>("#clock");
     if (!clock || !this.mine || !this.course) return;
     const s = standing(this.course, this.mine.e);
@@ -213,10 +221,14 @@ class CourseView {
     });
     const confirm = this.body.querySelector<HTMLElement>("#confirm");
     this.body.querySelector("#leave")?.addEventListener("click", () => {
+      this.confirming = true;
       if (confirm) confirm.hidden = false;
       this.body.querySelector<HTMLButtonElement>("#leave-yes")?.focus();
     });
-    this.body.querySelector("#leave-no")?.addEventListener("click", () => { if (confirm) confirm.hidden = true; });
+    this.body.querySelector("#leave-no")?.addEventListener("click", () => {
+      this.confirming = false;
+      if (confirm) confirm.hidden = true;
+    });
     this.body.querySelector("#leave-yes")?.addEventListener("click", async (ev) => {
       if (!this.mine) return;
       const eid = this.mine.id;
@@ -224,13 +236,15 @@ class CourseView {
       const r = await act(ev.currentTarget as HTMLButtonElement, out(), "Refunding…",
         () => chain.leave(CONTRACT, this.me, eid), (r) => `Done. The unused months are back in your wallet. ${txLink(r.hash)}`);
       if (r) {
-        try { localStorage.setItem(leftAtKey(eid), String(Math.floor(Date.now() / 1000))); } catch { /* ignore */ }
+        save(leftAtKey(eid), String(Math.floor(Date.now() / 1000)));
+        save(leftTxKey(eid), r.hash);
+        this.confirming = false;
       }
       this.busy = false;
       const msg = out()?.innerHTML;
       await this.chip();
       await this.load();
-      if (msg) status(out(), r ? "ok" : "error", msg);
+      if (msg && !r) status(out(), "error", msg);
     });
   }
 }
