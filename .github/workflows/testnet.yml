@@ -31,6 +31,7 @@ jobs:
           echo "$HOME/stellar" >> "$GITHUB_PATH"
           ./stellar --version
       - run: stellar contract build
+      - run: ls -l target/wasm32v1-none/release/*.wasm
       - run: npm ci
         working-directory: web
       - name: Deploy and run the demo on testnet
