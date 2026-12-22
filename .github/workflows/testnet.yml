@@ -21,7 +21,16 @@ jobs:
         with: { node-version: 22 }
       - run: rustup target add wasm32v1-none
       - run: cargo test
-      - run: cargo build --release --target wasm32v1-none
+      - name: Install Stellar CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$HOME/stellar" && cd "$HOME/stellar"
+          gh release download -R stellar/stellar-cli --pattern '*x86_64-unknown-linux-gnu.tar.gz'
+          for f in *.tar.gz; do tar xzf "$f"; done
+          echo "$HOME/stellar" >> "$GITHUB_PATH"
+          ./stellar --version
+      - run: stellar contract build
       - run: npm ci
         working-directory: web
       - name: Deploy and run the demo on testnet
