@@ -92,7 +92,7 @@ class CourseView {
         const e = await chain.readEnrollment(CONTRACT, src, eid);
         if (e.parent === src) { this.mine = { id: eid, e }; break; }
       }
-      this.draw();
+      this.tickClock();
     } catch (e) {
       if (!this.course) {
         this.body.innerHTML = `<p class="status error">${esc((e as Error).message)}</p><p><a href="#/parent">Try another link</a></p>`;
@@ -102,14 +102,14 @@ class CourseView {
 
   /** Redraws only when what is shown changes, so buttons and focus survive the polling. */
   private draw() {
-    const c = this.course!;
+    if (!this.course) return;
+    const c = this.course;
     const key = JSON.stringify([c.closed_at, this.mine?.id, this.mine?.e.paid_months, this.mine?.e.final_months,
       this.mine && standing(c, this.mine.e).completed], (_, v) => (typeof v === "bigint" ? v.toString() : v));
-    if (key === this.drawn) return this.tickClock();
+    if (key === this.drawn) return;
     this.drawn = key;
     this.body.innerHTML = this.mine ? this.passbook(c, this.mine.id, this.mine.e) : this.offer(c);
     this.wire();
-    this.tickClock();
   }
 
   private offer(c: chain.Course) {
@@ -197,8 +197,10 @@ class CourseView {
       </div>`;
   }
 
+  /** Runs every second: redraws the moment a month changes, then updates the countdown. */
   tickClock() {
     if (this.busy) return;
+    this.draw();
     const clock = this.body.querySelector<HTMLElement>("#clock");
     if (!clock || !this.mine || !this.course) return;
     const s = standing(this.course, this.mine.e);
@@ -206,7 +208,6 @@ class CourseView {
     clock.textContent = s.current < this.course.months
       ? `Month ${s.current + 1} starts in ${countdown(s.nextAt)}, then this becomes ${xlm(after)}.`
       : "This is the last month.";
-    if (Date.now() / 1000 >= s.nextAt) this.draw();
   }
 
   private wire() {
