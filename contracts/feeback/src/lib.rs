@@ -8,8 +8,8 @@
 //! India's 2024 coaching-centre guidelines, enforced by code.
 #![no_std]
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, token,
-    Address, Env,
+    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, Env,
+    String, Vec,
 };
 
 #[contracterror]
@@ -27,6 +27,7 @@ pub enum Error {
 #[contracttype]
 #[derive(Clone)]
 pub struct Course {
+    pub name: String,
     pub institute: Address,
     pub token: Address,
     pub monthly_fee: i128,
@@ -64,6 +65,7 @@ enum Key {
     Enrollments,
     Course(u32),
     Enrollment(u32),
+    CourseEnrollments(u32),
 }
 
 #[contractevent]
@@ -106,20 +108,38 @@ impl FeeBack {
     pub fn create_course(
         env: Env,
         institute: Address,
+        name: String,
         token: Address,
         monthly_fee: i128,
         months: u32,
         period: u64,
     ) -> Result<u32, Error> {
         institute.require_auth();
-        if monthly_fee <= 0 || !(1..=60).contains(&months) || period == 0 {
+        if name.is_empty()
+            || name.len() > 60
+            || monthly_fee <= 0
+            || !(1..=60).contains(&months)
+            || period == 0
+        {
             return Err(Error::BadCourse);
         }
         if monthly_fee.checked_mul(months as i128).is_none() {
             return Err(Error::BadCourse);
         }
         let id = next(&env, Key::Courses);
-        put(&env, Key::Course(id), &Course { institute, token, monthly_fee, months, period, closed_at: None });
+        put(
+            &env,
+            Key::Course(id),
+            &Course {
+                name,
+                institute,
+                token,
+                monthly_fee,
+                months,
+                period,
+                closed_at: None,
+            },
+        );
         Ok(id)
     }
 
@@ -131,17 +151,35 @@ impl FeeBack {
             return Err(Error::CourseClosed);
         }
         let total = c.monthly_fee * c.months as i128;
-        token::Client::new(&env, &c.token).transfer(&parent, env.current_contract_address(), &total);
+        token::Client::new(&env, &c.token).transfer(
+            &parent,
+            env.current_contract_address(),
+            &total,
+        );
         let id = next(&env, Key::Enrollments);
-        put(&env, Key::Enrollment(id), &Enrollment {
+        put(
+            &env,
+            Key::Enrollment(id),
+            &Enrollment {
+                course: course_id,
+                parent: parent.clone(),
+                start: env.ledger().timestamp(),
+                paid_months: 0,
+                final_months: None,
+                refunded: 0,
+            },
+        );
+        let mut list: Vec<u32> =
+            get(&env, Key::CourseEnrollments(course_id)).unwrap_or(Vec::new(&env));
+        list.push_back(id);
+        put(&env, Key::CourseEnrollments(course_id), &list);
+        Enrolled {
+            enrollment: id,
             course: course_id,
-            parent: parent.clone(),
-            start: env.ledger().timestamp(),
-            paid_months: 0,
-            final_months: None,
-            refunded: 0,
-        });
-        Enrolled { enrollment: id, course: course_id, parent, paid: total }.publish(&env);
+            parent,
+            paid: total,
+        }
+        .publish(&env);
         Ok(id)
     }
 
@@ -155,7 +193,12 @@ impl FeeBack {
             return Err(Error::NothingDue);
         }
         put(&env, Key::Enrollment(enrollment_id), &e);
-        Released { enrollment: enrollment_id, months: e.paid_months, amount }.publish(&env);
+        Released {
+            enrollment: enrollment_id,
+            months: e.paid_months,
+            amount,
+        }
+        .publish(&env);
         Ok(amount)
     }
 
@@ -175,12 +218,21 @@ impl FeeBack {
         pay_institute(&env, &c, &mut e, used);
         let refund = c.monthly_fee * (c.months - used) as i128;
         if refund > 0 {
-            token::Client::new(&env, &c.token).transfer(&env.current_contract_address(), &e.parent, &refund);
+            token::Client::new(&env, &c.token).transfer(
+                &env.current_contract_address(),
+                &e.parent,
+                &refund,
+            );
         }
         e.final_months = Some(used);
         e.refunded = refund;
         put(&env, Key::Enrollment(enrollment_id), &e);
-        Refunded { enrollment: enrollment_id, months_used: used, refund }.publish(&env);
+        Refunded {
+            enrollment: enrollment_id,
+            months_used: used,
+            refund,
+        }
+        .publish(&env);
         Ok(refund)
     }
 
@@ -195,7 +247,11 @@ impl FeeBack {
         let at = env.ledger().timestamp();
         c.closed_at = Some(at);
         put(&env, Key::Course(course_id), &c);
-        Closed { course: course_id, at }.publish(&env);
+        Closed {
+            course: course_id,
+            at,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -203,8 +259,16 @@ impl FeeBack {
         let e = enrollment(&env, enrollment_id)?;
         let c = course(&env, e.course)?;
         let used = e.final_months.unwrap_or_else(|| used_on_exit(&env, &c, &e));
-        let refund = if e.final_months.is_some() { 0 } else { c.monthly_fee * (c.months - used) as i128 };
-        Ok(Quote { months_used: used, to_institute: c.monthly_fee * used as i128, refund })
+        let refund = if e.final_months.is_some() {
+            0
+        } else {
+            c.monthly_fee * (c.months - used) as i128
+        };
+        Ok(Quote {
+            months_used: used,
+            to_institute: c.monthly_fee * used as i128,
+            refund,
+        })
     }
 
     pub fn course(env: Env, course_id: u32) -> Result<Course, Error> {
@@ -213,6 +277,12 @@ impl FeeBack {
 
     pub fn enrollment(env: Env, enrollment_id: u32) -> Result<Enrollment, Error> {
         enrollment(&env, enrollment_id)
+    }
+
+    /// Every enrollment in a course, oldest first.
+    pub fn course_enrollments(env: Env, course_id: u32) -> Result<Vec<u32>, Error> {
+        course(&env, course_id)?;
+        Ok(get(&env, Key::CourseEnrollments(course_id)).unwrap_or(Vec::new(&env)))
     }
 }
 
@@ -239,7 +309,11 @@ fn pay_institute(env: &Env, c: &Course, e: &mut Enrollment, months: u32) -> i128
         return 0;
     }
     let amount = c.monthly_fee * (months - e.paid_months) as i128;
-    token::Client::new(env, &c.token).transfer(&env.current_contract_address(), &c.institute, &amount);
+    token::Client::new(env, &c.token).transfer(
+        &env.current_contract_address(),
+        &c.institute,
+        &amount,
+    );
     e.paid_months = months;
     amount
 }
@@ -265,7 +339,6 @@ fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: Key) -
 fn put<T: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: Key, value: &T) {
     env.storage().persistent().set(&key, value);
 }
-
 
 #[cfg(test)]
 mod test;

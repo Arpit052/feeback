@@ -21,21 +21,31 @@ FeeBack is a Soroban contract on Stellar that makes the refund automatic.
 - Storage lives for the network's default time. A real deployment would extend it, for example with `stellar contract extend`, for courses longer than that.
 - Testnet only. It is not legal advice and has not been audited.
 
-## Run it
+## Try it
+
+Live app: https://feeback-4cyu.onrender.com
+
+1. Open **For institutes** and list a course with 1-minute months.
+2. Press **Open as a parent**, then pay the course fee into FeeBack.
+3. Watch the passbook fill month by month, collect the fees due as the institute, and press **Leave the course** as the parent.
+
+Each browser gets two test wallets, one per role, funded with free testnet XLM. Every step is a real transaction on Stellar testnet with a link to Stellar Explorer.
+
+## Run it yourself
 
 ```bash
 cargo test                                   # contract tests
-rustup target add wasm32v1-none
-stellar contract build                       
-cd web && npm ci
-stellar contract upload --wasm ../target/wasm32v1-none/release/feeback.wasm --source <key> --network testnet
-WASM_HASH=<printed hash> node --experimental-strip-types scripts/demo.ts
-npm run dev                                  # web demo
+stellar contract build                       # needs stellar-cli v30+
+stellar keys generate me --network testnet --fund
+stellar contract upload --wasm target/wasm32v1-none/release/feeback.wasm --source me --network testnet
+stellar contract deploy --wasm-hash <hash> --source me --network testnet
+# put the hash and contract ID in web/src/deployment.json, then:
+cd web && npm ci && npm run dev
 ```
 
-Transaction hashes from the latest testnet run are written to `PROOF.md`.
+Every push to `main` runs the tests, deploys the contract when its code changed, runs a scripted demo on testnet and writes the transaction hashes to `PROOF.md`.
 
 ## Layout
 
 - `contracts/feeback` the Soroban contract and its tests
-- `web` the no-wallet live demo and the testnet script
+- `web` the app: institute and parent screens, and the testnet demo script

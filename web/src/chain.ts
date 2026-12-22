@@ -1,6 +1,6 @@
-// Everything that talks to Stellar testnet. Shared by the web demo and scripts/demo.ts.
+// Everything that talks to Stellar testnet. Shared by the web app and scripts/demo.ts.
 import {
-  Address, Asset, BASE_FEE, Contract, Keypair, Networks, Operation, TransactionBuilder,
+  Address, Asset, BASE_FEE, Contract, Keypair, Networks, TransactionBuilder,
   nativeToScVal, rpc, scValToNative, xdr,
 } from "@stellar/stellar-sdk";
 
@@ -12,19 +12,49 @@ export const XLM = 10_000_000n;
 export const TOKEN_ID = Asset.native().contractId(passphrase);
 export const explorerTx = (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`;
 export const explorerContract = (id: string) => `https://stellar.expert/explorer/testnet/contract/${id}`;
+export const explorerAccount = (id: string) => `https://stellar.expert/explorer/testnet/account/${id}`;
 
+export interface Course {
+  name: string; institute: string; token: string; monthly_fee: bigint; months: number;
+  period: bigint; closed_at: bigint | null;
+}
 export interface Enrollment {
   course: number; parent: string; start: bigint; paid_months: number;
   final_months: number | null; refunded: bigint;
 }
 export interface Quote { months_used: number; to_institute: bigint; refund: bigint }
 
+/** The contract's errors, in the words a parent or institute would use. */
+const CONTRACT_ERRORS: Record<number, string> = {
+  1: "Check the course details: a name up to 60 characters, a fee above zero and 1 to 60 months.",
+  2: "This course does not exist on FeeBack. Check the link you were sent.",
+  3: "This enrollment does not exist.",
+  4: "This course has been closed by the institute, so it no longer takes new students.",
+  5: "This student has already left the course and been refunded.",
+  6: "Nothing is due yet. The institute is paid only after a month has been taught.",
+};
+
+export class ChainError extends Error {
+  constructor(message: string, readonly code?: number) { super(message); }
+}
+
+function explain(raw: string): ChainError {
+  const m = raw.match(/Error\(Contract, #(\d+)\)/);
+  if (m) return new ChainError(CONTRACT_ERRORS[Number(m[1])] ?? raw, Number(m[1]));
+  if (/underfunded|balance/i.test(raw)) return new ChainError("This wallet does not have enough test XLM.");
+  return new ChainError(raw);
+}
+
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function fund(publicKey: string) {
+  const res = await fetch(`https://friendbot.stellar.org?addr=${publicKey}`);
+  if (!res.ok) throw new ChainError("The testnet faucet did not answer. Try again in a minute.");
+}
 
 export async function newFundedAccount(): Promise<Keypair> {
   const kp = Keypair.random();
-  const res = await fetch(`https://friendbot.stellar.org?addr=${kp.publicKey()}`);
-  if (!res.ok) throw new Error(`Friendbot could not fund a test account (${res.status})`);
+  await fund(kp.publicKey());
   return kp;
 }
 
@@ -39,37 +69,31 @@ async function build(source: string, op: xdr.Operation) {
 async function send(kp: Keypair, op: xdr.Operation) {
   const raw = await build(kp.publicKey(), op);
   const sim = await server.simulateTransaction(raw);
-  if (rpc.Api.isSimulationError(sim)) throw new Error(`Simulation failed: ${sim.error}`);
+  if (rpc.Api.isSimulationError(sim)) throw explain(sim.error);
   if (rpc.Api.isSimulationSuccess(sim) && BigInt(sim.minResourceFee) > 100n * XLM) {
-    throw new Error(`Network asked for an unusually high fee (${sim.minResourceFee} stroops)`);
+    throw new ChainError(`The network asked for an unusually high fee (${sim.minResourceFee} stroops).`);
   }
   const tx = rpc.assembleTransaction(raw, sim).build();
   tx.sign(kp);
   const sent = await server.sendTransaction(tx);
-  if (sent.status !== "PENDING") throw new Error(`Transaction rejected: ${sent.status}`);
+  if (sent.status !== "PENDING") throw new ChainError(`The network did not accept the transaction (${sent.status}).`);
   const done = await server.pollTransaction(sent.hash, { attempts: 30 });
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(`Transaction ${sent.hash} ended as ${done.status}`);
+    throw new ChainError(`The transaction did not go through (${done.status}).`);
   }
   return { hash: sent.hash, value: done.returnValue };
-}
-
-export async function deploy(kp: Keypair, wasmHash: string) {
-  const hashBytes = Uint8Array.from(wasmHash.match(/../g)!, (h) => parseInt(h, 16));
-  const { hash, value } = await send(
-    kp,
-    Operation.createCustomContract({ address: new Address(kp.publicKey()), wasmHash: hashBytes as never }),
-  );
-  return { hash, contractId: Address.fromScVal(value!).toString() };
 }
 
 const call = (id: string, fn: string, ...args: xdr.ScVal[]) => new Contract(id).call(fn, ...args);
 const addr = (kp: Keypair) => new Address(kp.publicKey()).toScVal();
 const u32 = (n: number) => nativeToScVal(n, { type: "u32" });
 
-export async function createCourse(id: string, institute: Keypair, monthlyFee: bigint, months: number, period: bigint) {
-  const r = await send(institute, call(id, "create_course", addr(institute), new Address(TOKEN_ID).toScVal(),
-    nativeToScVal(monthlyFee, { type: "i128" }), u32(months), nativeToScVal(period, { type: "u64" })));
+export async function createCourse(
+  id: string, institute: Keypair, name: string, monthlyFee: bigint, months: number, period: bigint,
+) {
+  const r = await send(institute, call(id, "create_course", addr(institute), nativeToScVal(name, { type: "string" }),
+    new Address(TOKEN_ID).toScVal(), nativeToScVal(monthlyFee, { type: "i128" }), u32(months),
+    nativeToScVal(period, { type: "u64" })));
   return { hash: r.hash, courseId: scValToNative(r.value!) as number };
 }
 
@@ -79,23 +103,35 @@ export async function enroll(id: string, parent: Keypair, course: number) {
 }
 
 export const release = (id: string, kp: Keypair, enrollment: number) => send(kp, call(id, "release", u32(enrollment)));
-export const leave = (id: string, parent: Keypair, enrollment: number) => send(parent, call(id, "leave", u32(enrollment)));
+export const leave = (id: string, kp: Keypair, enrollment: number) => send(kp, call(id, "leave", u32(enrollment)));
+export const closeCourse = (id: string, institute: Keypair, course: number) =>
+  send(institute, call(id, "close_course", u32(course)));
 
+/** Reads go through simulation, which needs any funded account as the source. */
 async function read<T>(id: string, source: string, fn: string, ...args: xdr.ScVal[]): Promise<T> {
   const sim = await server.simulateTransaction(await build(source, call(id, fn, ...args)));
-  if (!rpc.Api.isSimulationSuccess(sim)) throw new Error(`Could not read ${fn}`);
+  if (rpc.Api.isSimulationError(sim)) throw explain(sim.error);
+  if (!rpc.Api.isSimulationSuccess(sim)) throw new ChainError(`Could not read ${fn} from the contract.`);
   return scValToNative(sim.result!.retval) as T;
 }
+export const readCourse = (id: string, src: string, c: number) => read<Course>(id, src, "course", u32(c));
 export const readEnrollment = (id: string, src: string, e: number) => read<Enrollment>(id, src, "enrollment", u32(e));
 export const readQuote = (id: string, src: string, e: number) => read<Quote>(id, src, "quote", u32(e));
+export const readCourseEnrollments = (id: string, src: string, c: number) =>
+  read<number[]>(id, src, "course_enrollments", u32(c));
 
 /** XLM balance of any address; `source` must be a funded account used only for the read. */
 export async function balance(source: string, account: string): Promise<bigint> {
-  const sim = await server.simulateTransaction(
-    await build(source, call(TOKEN_ID, "balance", new Address(account).toScVal())),
-  );
-  if (!rpc.Api.isSimulationSuccess(sim)) throw new Error("Could not read balance");
-  return scValToNative(sim.result!.retval) as bigint;
+  return read<bigint>(TOKEN_ID, source, "balance", new Address(account).toScVal());
+}
+
+export async function accountExists(publicKey: string): Promise<boolean> {
+  try {
+    await server.getAccount(publicKey);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Waits until `seconds` after `start` on ledger time, with a margin. */

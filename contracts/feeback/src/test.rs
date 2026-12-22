@@ -23,9 +23,23 @@ fn setup<'a>() -> T<'a> {
     let parent = Address::generate(&env);
     StellarAssetClient::new(&env, &asset.address()).mint(&parent, &START);
     let c = FeeBackClient::new(&env, &env.register(FeeBack, ()));
-    let course = c.create_course(&institute, &asset.address(), &FEE, &12, &MONTH);
+    let course = c.create_course(
+        &institute,
+        &String::from_str(&env, "JEE 2027"),
+        &asset.address(),
+        &FEE,
+        &12,
+        &MONTH,
+    );
     let token = token::Client::new(&env, &asset.address());
-    T { env, c, token, institute, parent, course }
+    T {
+        env,
+        c,
+        token,
+        institute,
+        parent,
+        course,
+    }
 }
 
 impl T<'_> {
@@ -83,9 +97,16 @@ fn closed_course_refunds_every_family_for_untaught_months() {
     let a = t.c.enroll(&t.parent, &t.course);
     t.wait(MONTH);
     let b = t.c.enroll(&other, &t.course);
+    assert_eq!(
+        t.c.course_enrollments(&t.course),
+        Vec::from_array(&t.env, [a, b])
+    );
     t.wait(3 * MONTH + 10); // course a: 4 months done, b: 3 months done
     t.c.close_course(&t.course);
-    assert_eq!(t.c.try_enroll(&other, &t.course), Err(Ok(Error::CourseClosed)));
+    assert_eq!(
+        t.c.try_enroll(&other, &t.course),
+        Err(Ok(Error::CourseClosed))
+    );
     t.wait(10 * MONTH); // waiting after closing changes nothing
     assert_eq!(t.c.leave(&a), 800);
     assert_eq!(t.c.leave(&b), 900);
@@ -97,9 +118,33 @@ fn closed_course_refunds_every_family_for_untaught_months() {
 fn bad_courses_are_rejected() {
     let t = setup();
     let tok = t.token.address.clone();
-    assert_eq!(t.c.try_create_course(&t.institute, &tok, &0, &12, &MONTH), Err(Ok(Error::BadCourse)));
-    assert_eq!(t.c.try_create_course(&t.institute, &tok, &FEE, &0, &MONTH), Err(Ok(Error::BadCourse)));
-    assert_eq!(t.c.try_create_course(&t.institute, &tok, &FEE, &12, &0), Err(Ok(Error::BadCourse)));
+    let n = String::from_str(&t.env, "JEE 2027");
+    let empty = String::from_str(&t.env, "");
+    let long = String::from_str(
+        &t.env,
+        "a very long course name that goes on and on past sixty characters, which is too long",
+    );
+    assert_eq!(
+        t.c.try_create_course(&t.institute, &n, &tok, &0, &12, &MONTH),
+        Err(Ok(Error::BadCourse))
+    );
+    assert_eq!(
+        t.c.try_create_course(&t.institute, &n, &tok, &FEE, &0, &MONTH),
+        Err(Ok(Error::BadCourse))
+    );
+    assert_eq!(
+        t.c.try_create_course(&t.institute, &n, &tok, &FEE, &12, &0),
+        Err(Ok(Error::BadCourse))
+    );
+    assert_eq!(
+        t.c.try_create_course(&t.institute, &empty, &tok, &FEE, &12, &MONTH),
+        Err(Ok(Error::BadCourse))
+    );
+    assert_eq!(
+        t.c.try_create_course(&t.institute, &long, &tok, &FEE, &12, &MONTH),
+        Err(Ok(Error::BadCourse))
+    );
+    assert_eq!(t.c.try_course_enrollments(&99), Err(Ok(Error::NoCourse)));
     assert_eq!(t.c.try_enroll(&t.parent, &99), Err(Ok(Error::NoCourse)));
     assert_eq!(t.c.try_leave(&99), Err(Ok(Error::NoEnrollment)));
 }

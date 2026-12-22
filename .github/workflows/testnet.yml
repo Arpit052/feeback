@@ -34,8 +34,20 @@ jobs:
           stellar contract upload --wasm target/wasm32v1-none/release/feeback.wasm \
             --source deployer --network testnet | tail -1 > wasm_hash.txt
           cat wasm_hash.txt
-      - name: Run the demo on testnet
-        run: WASM_HASH=$(cat ../wasm_hash.txt) node --experimental-strip-types scripts/demo.ts
+      - name: Deploy the shared contract when the code changed
+        run: |
+          HASH=$(cat wasm_hash.txt)
+          OLD_HASH=$(jq -r '.wasmHash // ""' web/src/deployment.json)
+          OLD_ID=$(jq -r '.contractId // ""' web/src/deployment.json)
+          if [ "$HASH" = "$OLD_HASH" ] && [ -n "$OLD_ID" ]; then
+            ID=$OLD_ID
+          else
+            ID=$(stellar contract deploy --wasm-hash "$HASH" --source deployer --network testnet | tail -1)
+          fi
+          printf '{\n  "wasmHash": "%s",\n  "contractId": "%s"\n}\n' "$HASH" "$ID" > web/src/deployment.json
+          cat web/src/deployment.json
+      - name: Run the demo story on testnet
+        run: node --experimental-strip-types scripts/demo.ts
         working-directory: web
       - name: Check the site builds
         run: npm run build

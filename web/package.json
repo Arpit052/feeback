@@ -13,6 +13,9 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@fontsource-variable/public-sans": "^5.3.1",
+    "@fontsource/courier-prime": "^5.3.1",
+    "@fontsource/young-serif": "^5.3.1",
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "devDependencies": {

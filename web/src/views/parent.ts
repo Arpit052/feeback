@@ -1,0 +1,236 @@
+import type { Keypair } from "@stellar/stellar-sdk";
+import * as chain from "../chain.ts";
+import deployment from "../deployment.json";
+import { act, footer, status, topbar, txLink } from "../ui.ts";
+import { countdown, esc, monthLength, short, standing, when, xlm } from "../util.ts";
+import { wallet } from "../wallet.ts";
+
+const CONTRACT = (deployment as { contractId?: string }).contractId ?? "";
+const leftAtKey = (e: number) => `feeback.leftAt.${CONTRACT}.${e}`;
+
+export function renderParent(root: HTMLElement, courseId: number | null) {
+  root.innerHTML = `<div class="cover slim">${topbar("parent", { label: "Parent test wallet" })}</div>
+    <main class="page"><div class="wrap" id="body"></div>${footer()}</main>`;
+  const body = root.querySelector<HTMLElement>("#body")!;
+  if (courseId === null) return joinView(body);
+  if (!CONTRACT) {
+    body.innerHTML = `<p class="status error">This site has not been connected to a FeeBack contract yet.</p>`;
+    return;
+  }
+  body.innerHTML = `<p class="status busy"><span class="spin" aria-hidden="true"></span>Setting up your test wallet on Stellar testnet…</p>`;
+
+  let alive = true;
+  const timers: number[] = [];
+  (async () => {
+    let me: Keypair;
+    try {
+      me = await wallet("parent");
+    } catch (e) {
+      body.innerHTML = `<p class="status error">${esc((e as Error).message)}</p>`;
+      return;
+    }
+    const chip = async () => {
+      const bal = await chain.balance(me.publicKey(), me.publicKey()).catch(() => undefined);
+      root.querySelector(".cover")!.innerHTML = topbar("parent", {
+        label: "Parent test wallet", address: me.publicKey(), balance: bal === undefined ? undefined : xlm(bal),
+      });
+    };
+    await chip();
+    if (!alive) return;
+    const view = new CourseView(body, me, courseId, chip);
+    await view.load();
+    timers.push(window.setInterval(() => view.load(), 6000), window.setInterval(() => view.tickClock(), 1000));
+  })();
+  return () => {
+    alive = false;
+    timers.forEach(clearInterval);
+  };
+}
+
+function joinView(body: HTMLElement) {
+  body.innerHTML = `
+    <h1 class="title">Join a course</h1>
+    <section class="book form-book narrow">
+      <p class="hint">Your institute sends you a FeeBack link for the course. Paste it here, or type the course number.</p>
+      <form id="join" novalidate>
+        <label>Course link or number<input name="q" required placeholder="https://…/#/c/3 or 3"></label>
+        <button class="btn green" type="submit">Open the course</button>
+        <p class="status" id="out" aria-live="polite"></p>
+      </form>
+    </section>
+    <p class="aside">No link yet? <a href="#/institute">List a course as an institute</a> and open its link here.</p>`;
+  const form = body.querySelector<HTMLFormElement>("#join")!;
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const m = String(form.q.value).trim().match(/(?:#\/c\/)?(\d+)\s*$/);
+    if (!m) return status(body.querySelector("#out"), "error", "That does not look like a FeeBack course link. It ends with #/c/ and a number.");
+    location.hash = `#/c/${m[1]}`;
+  });
+}
+
+class CourseView {
+  private course?: chain.Course;
+  private mine?: { id: number; e: chain.Enrollment };
+  private drawn = "";
+  private busy = false;
+
+  constructor(private body: HTMLElement, private me: Keypair, private id: number, private chip: () => Promise<void>) {}
+
+  async load() {
+    if (this.busy) return;
+    try {
+      const src = this.me.publicKey();
+      this.course = await chain.readCourse(CONTRACT, src, this.id);
+      const ids = await chain.readCourseEnrollments(CONTRACT, src, this.id);
+      this.mine = undefined;
+      for (const eid of [...ids].reverse()) {
+        const e = await chain.readEnrollment(CONTRACT, src, eid);
+        if (e.parent === src) { this.mine = { id: eid, e }; break; }
+      }
+      this.draw();
+    } catch (e) {
+      if (!this.course) {
+        this.body.innerHTML = `<p class="status error">${esc((e as Error).message)}</p><p><a href="#/parent">Try another link</a></p>`;
+      }
+    }
+  }
+
+  /** Redraws only when what is shown changes, so buttons and focus survive the polling. */
+  private draw() {
+    const c = this.course!;
+    const key = JSON.stringify([c.closed_at, this.mine?.id, this.mine?.e.paid_months, this.mine?.e.final_months,
+      this.mine && standing(c, this.mine.e).completed], (_, v) => (typeof v === "bigint" ? v.toString() : v));
+    if (key === this.drawn) return this.tickClock();
+    this.drawn = key;
+    this.body.innerHTML = this.mine ? this.passbook(c, this.mine.id, this.mine.e) : this.offer(c);
+    this.wire();
+    this.tickClock();
+  }
+
+  private offer(c: chain.Course) {
+    const total = c.monthly_fee * BigInt(c.months);
+    const closed = c.closed_at !== null;
+    return `
+      <div class="course-head"><div>
+        <h1 class="title">${esc(c.name)}</h1>
+        <p class="meta">Listed by institute ${short(c.institute)}. ${xlm(c.monthly_fee)} a month for ${c.months} months. One month here lasts ${monthLength(c.period)}.</p>
+      </div></div>
+      <div class="split">
+        <section class="book">
+          <div class="book-head"><div><small>Course fee</small><strong>${xlm(total)}</strong></div><div class="r"><small>Paid to the institute</small><span>${xlm(c.monthly_fee)} after each month</span></div></div>
+          <ul class="promises">
+            <li>Your money goes into FeeBack, not to the institute.</li>
+            <li>The institute can only collect a month's fee after that month is taught.</li>
+            <li>If your child leaves, the current month counts as taught and every later month comes back to you at once.</li>
+            <li>If the institute closes the course, only finished months count.</li>
+          </ul>
+          <div class="book-foot">
+            ${closed ? `<p class="status error">The institute closed this course, so it no longer takes new students.</p>`
+              : `<button class="btn green" id="pay" type="button">Pay ${xlm(total)} into FeeBack</button>`}
+            <p class="status" id="out" aria-live="polite"></p>
+          </div>
+        </section>
+        <aside class="note"><h2>This is a test</h2><p>Your test wallet was given free testnet XLM. Paying uses that test money and shows each step on Stellar Explorer.</p></aside>
+      </div>`;
+  }
+
+  private passbook(c: chain.Course, eid: number, e: chain.Enrollment) {
+    const s = standing(c, e);
+    const fee = c.monthly_fee, start = Number(e.start), period = Number(c.period);
+    let held = s.total;
+    const rows: string[] = [`<tr><td>${when(start)}</td><td>Fee paid in, ${c.months} months</td><td class="n out"></td><td class="n back"></td><td class="n">${xlm(held)}</td></tr>`];
+    for (let m = 1; m <= e.paid_months; m++) {
+      held -= fee;
+      const at = Math.min(start + m * period, Date.now() / 1000);
+      rows.push(`<tr><td>${when(at)}</td><td>Month ${m} ${m <= s.completed ? "taught" : "counted on leaving"}</td><td class="n out">${xlm(fee)}</td><td class="n back"></td><td class="n">${xlm(held)}</td></tr>`);
+    }
+    if (!s.left) {
+      for (let m = e.paid_months + 1; m <= s.completed; m++) {
+        rows.push(`<tr class="pending"><td>${when(start + m * period)}</td><td>Month ${m} taught, payout not yet collected</td><td class="n"></td><td class="n"></td><td class="n">${xlm(held)}</td></tr>`);
+      }
+      if (s.current) rows.push(`<tr class="now"><td>Now</td><td>Month ${s.current} of ${c.months} in progress</td><td class="n"></td><td class="n"></td><td class="n">${xlm(held)}</td></tr>`);
+    } else {
+      let leftAt: string | null = null;
+      try { leftAt = localStorage.getItem(leftAtKey(eid)); } catch { /* ignore */ }
+      rows.push(`<tr class="refund"><td>${leftAt ? when(Number(leftAt)) : "–"}</td><td>Refund, months ${e.final_months! + 1} to ${c.months}</td><td class="n out"></td><td class="n back">${xlm(e.refunded)}</td><td class="n">${xlm(s.held)}</td></tr>`);
+    }
+
+    const side = s.left
+      ? `<p class="meter-label">You left the course</p><p class="meter back">${xlm(e.refunded)}</p>
+         <p class="meter-sub">came back to your wallet. The institute kept ${xlm(fee * BigInt(e.final_months!))} for ${e.final_months} month${e.final_months === 1 ? "" : "s"}.</p>`
+      : s.closed
+      ? `<p class="meter-label">The institute closed this course</p><p class="meter">${xlm(s.refundIfLeave)}</p>
+         <p class="meter-sub">is yours to take back, for every month not taught.</p>
+         <button class="btn gold" id="leave-yes" type="button">Take back ${xlm(s.refundIfLeave)}</button>`
+      : s.refundIfLeave === 0n
+      ? `<p class="meter-label">The course is fully taught</p><p class="meter">0 XLM</p><p class="meter-sub">Every month was taught, so nothing is left to return.</p>`
+      : `<p class="meter-label">If your child leaves now</p><p class="meter" id="meter">${xlm(s.refundIfLeave)}</p>
+         <p class="meter-sub">comes back to you at once. Month ${s.current} counts as taught. <span id="clock"></span></p>
+         <button class="btn gold" id="leave" type="button">Leave the course…</button>
+         <div class="confirm" id="confirm" hidden>
+           <p><b>Leave ${esc(c.name)}?</b> Month ${s.current} counts as taught, so ${xlm(s.refundIfLeave)} goes back to your wallet now. This enrollment then ends.</p>
+           <button class="btn gold" id="leave-yes" type="button">Leave and take back ${xlm(s.refundIfLeave)}</button>
+           <button class="btn line" id="leave-no" type="button">Stay in the course</button>
+         </div>`;
+
+    return `
+      <div class="course-head"><div>
+        <h1 class="title">${esc(c.name)}</h1>
+        <p class="meta">Your fee passbook. Institute ${short(c.institute)}, ${xlm(fee)} a month, one month lasts ${monthLength(c.period)}.</p>
+      </div><span class="badge ${s.left ? "closed" : s.closed ? "closed" : "open"}">${s.left ? "You left" : s.closed ? "Course closed" : "Enrolled"}</span></div>
+      <div class="split wide-left">
+        <section class="book">
+          <div class="book-head"><div><small>Fee account</small><strong>Passbook no. ${eid + 1}</strong></div><div class="r"><small>Held for you now</small><span>${xlm(s.held)}</span></div></div>
+          <div class="scroll"><table class="ledger">
+            <thead><tr><th>Date</th><th>Particulars</th><th class="n">To institute</th><th class="n">Back to you</th><th class="n">Held</th></tr></thead>
+            <tbody>${rows.join("")}</tbody>
+          </table></div>
+        </section>
+        <aside class="leave-panel">${side}<p class="status" id="out" aria-live="polite"></p></aside>
+      </div>`;
+  }
+
+  tickClock() {
+    const clock = this.body.querySelector<HTMLElement>("#clock");
+    if (!clock || !this.mine || !this.course) return;
+    const s = standing(this.course, this.mine.e);
+    const after = this.course.monthly_fee * BigInt(Math.max(0, this.course.months - s.usedIfLeave - 1));
+    clock.textContent = s.current < this.course.months
+      ? `Month ${s.current + 1} starts in ${countdown(s.nextAt)}, then this becomes ${xlm(after)}.`
+      : "This is the last month.";
+    if (Date.now() / 1000 >= s.nextAt) this.draw();
+  }
+
+  private wire() {
+    const out = () => this.body.querySelector<HTMLElement>("#out");
+    this.body.querySelector("#pay")?.addEventListener("click", async (ev) => {
+      this.busy = true;
+      await act(ev.currentTarget as HTMLButtonElement, out(), "Paying…",
+        () => chain.enroll(CONTRACT, this.me, this.id), (r) => `Paid into FeeBack. ${txLink(r.hash)}`);
+      this.busy = false;
+      await this.chip();
+      await this.load();
+    });
+    const confirm = this.body.querySelector<HTMLElement>("#confirm");
+    this.body.querySelector("#leave")?.addEventListener("click", () => {
+      if (confirm) confirm.hidden = false;
+      this.body.querySelector<HTMLButtonElement>("#leave-yes")?.focus();
+    });
+    this.body.querySelector("#leave-no")?.addEventListener("click", () => { if (confirm) confirm.hidden = true; });
+    this.body.querySelector("#leave-yes")?.addEventListener("click", async (ev) => {
+      if (!this.mine) return;
+      const eid = this.mine.id;
+      this.busy = true;
+      const r = await act(ev.currentTarget as HTMLButtonElement, out(), "Refunding…",
+        () => chain.leave(CONTRACT, this.me, eid), (r) => `Done. The unused months are back in your wallet. ${txLink(r.hash)}`);
+      if (r) {
+        try { localStorage.setItem(leftAtKey(eid), String(Math.floor(Date.now() / 1000))); } catch { /* ignore */ }
+      }
+      this.busy = false;
+      const msg = out()?.innerHTML;
+      await this.chip();
+      await this.load();
+      if (msg) status(out(), r ? "ok" : "error", msg);
+    });
+  }
+}
