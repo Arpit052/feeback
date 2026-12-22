@@ -1,4 +1,4 @@
-name: test, deploy to testnet, publish demo
+name: test and deploy to testnet
 on:
   workflow_dispatch:
   push:
@@ -6,15 +6,10 @@ on:
     paths: ["contracts/**", "web/**", ".github/workflows/**"]
 permissions:
   contents: write
-  pages: write
-  id-token: write
 concurrency: testnet
 jobs:
   release:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,7 +37,8 @@ jobs:
       - name: Run the demo on testnet
         run: WASM_HASH=$(cat ../wasm_hash.txt) node --experimental-strip-types scripts/demo.ts
         working-directory: web
-      - run: npm run build
+      - name: Check the site builds
+        run: npm run build
         working-directory: web
       - name: Save testnet proof
         run: |
@@ -51,7 +47,3 @@ jobs:
           git add PROOF.md web/src/deployment.json
           git commit -m "Update testnet deployment" || exit 0
           git push
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: web/dist }
-      - id: pages
-        uses: actions/deploy-pages@v4
