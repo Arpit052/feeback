@@ -40,7 +40,7 @@ export async function runScenario(wasmHash: string, hooks: Hooks) {
     hooks.update({
       contractId,
       month,
-      held: await chain.balance(contractId),
+      held: await chain.balance(parent.publicKey(), contractId),
       toInstitute: MONTHLY_FEE * BigInt(en.paid_months),
       refunded: en.refunded,
       left: en.final_months !== null,

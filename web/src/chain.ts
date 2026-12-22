@@ -89,9 +89,10 @@ async function read<T>(id: string, source: string, fn: string, ...args: xdr.ScVa
 export const readEnrollment = (id: string, src: string, e: number) => read<Enrollment>(id, src, "enrollment", u32(e));
 export const readQuote = (id: string, src: string, e: number) => read<Quote>(id, src, "quote", u32(e));
 
-export async function balance(account: string): Promise<bigint> {
+/** XLM balance of any address; `source` must be a funded account used only for the read. */
+export async function balance(source: string, account: string): Promise<bigint> {
   const sim = await server.simulateTransaction(
-    await build(account, call(TOKEN_ID, "balance", new Address(account).toScVal())),
+    await build(source, call(TOKEN_ID, "balance", new Address(account).toScVal())),
   );
   if (!rpc.Api.isSimulationSuccess(sim)) throw new Error("Could not read balance");
   return scValToNative(sim.result!.retval) as bigint;
