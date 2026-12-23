@@ -26,7 +26,7 @@ export const explorerAccount = (id: string) => `https://stellar.expert/explorer/
 
 export interface Course {
   name: string; institute: string; token: string; monthly_fee: bigint; months: number;
-  period: bigint; closed_at: bigint | null;
+  trial_months: number; notice_months: number; period: bigint; closed_at: bigint | null;
 }
 export interface Enrollment {
   course: number; parent: string; start: bigint; paid_months: number;
@@ -36,7 +36,7 @@ export interface Quote { months_used: number; to_institute: bigint; refund: bigi
 
 /** The contract's errors, in the words a parent or institute would use. */
 const CONTRACT_ERRORS: Record<number, string> = {
-  1: "Check the course details: a name up to 60 characters, a fee above zero and 1 to 60 months.",
+  1: "Check the course details: a name up to 60 characters, a fee above zero, 1 to 60 months, a trial of up to 3 months and a notice of up to 2 months.",
   2: "This course does not exist on FeeBack. Check the link you were sent.",
   3: "This enrollment does not exist.",
   4: "This course has been closed by the institute, so it no longer takes new students.",
@@ -128,11 +128,12 @@ const addr = (kp: Signer) => new Address(kp.publicKey()).toScVal();
 const u32 = (n: number) => nativeToScVal(n, { type: "u32" });
 
 export async function createCourse(
-  id: string, institute: Signer, name: string, monthlyFee: bigint, months: number, period: bigint,
+  id: string, institute: Signer, name: string, monthlyFee: bigint, months: number,
+  trialMonths: number, noticeMonths: number, period: bigint,
 ) {
   const r = await send(institute, call(id, "create_course", addr(institute), nativeToScVal(name, { type: "string" }),
     new Address(TOKEN_ID).toScVal(), nativeToScVal(monthlyFee, { type: "i128" }), u32(months),
-    nativeToScVal(period, { type: "u64" })));
+    u32(trialMonths), u32(noticeMonths), nativeToScVal(period, { type: "u64" })));
   return { hash: r.hash, courseId: scValToNative(r.value!) as number };
 }
 

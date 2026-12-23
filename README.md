@@ -1,6 +1,6 @@
 # FeeBack
 
-**Coaching fees that come back when a student leaves.** A Soroban contract on Stellar holds the fee, pays the institute one month at a time, and returns every month not taught in the same transaction the student leaves.
+**Coaching fees that come back when a student leaves.** A Soroban contract on Stellar holds the fee and pays the institute one month at a time. When a student leaves, the unused months go back in the same transaction, after a short notice the institute set upfront. The rules are fair to both sides, so both sides can say yes.
 
 [![tests and testnet](https://github.com/Arpit052/feeback/actions/workflows/testnet.yml/badge.svg)](https://github.com/Arpit052/feeback/actions/workflows/testnet.yml)
 [![daily testnet check](https://github.com/Arpit052/feeback/actions/workflows/keep-alive.yml/badge.svg)](https://github.com/Arpit052/feeback/actions/workflows/keep-alive.yml)
@@ -23,13 +23,25 @@ The money sits with the institute, so the refund depends on the institute. FeeBa
 
 ## What FeeBack does
 
-1. **The institute lists a course:** a monthly fee and a number of months.
+1. **The institute lists a course:** a monthly fee, a number of months, a trial (up to 3 months) and a notice period (up to 2 months). Parents see all of it before paying.
 2. **The parent pays the whole fee into the contract,** not to the institute. Nobody can move it by hand, not the institute and not FeeBack.
 3. **The institute collects each month's fee once that month is taught.** Never in advance. Anyone can trigger the payout, so it never depends on one party being online.
-4. **If the student leaves,** the current month counts as taught and every later month goes back to the parent in the same transaction.
+4. **If the student leaves during the trial,** only the current month counts. **After the trial,** the institute also keeps the notice months. Every later month goes back to the parent in the same transaction, and nobody's permission is needed.
 5. **If the institute closes the course,** it keeps only the months it finished, and any family can be refunded without the institute's signature.
 
-Example: ₹8,000 a month for 12 months, student leaves in July. The institute has ₹32,000 for April to July, and ₹64,000 goes back to the family at once.
+Example: ₹8,000 a month for 12 months, a 2-month trial and 1 month of notice. The student leaves in July. The institute keeps ₹40,000 (April to July, plus August as notice) and ₹56,000 goes back to the family at once.
+
+### Why a trial and a notice period
+
+A refund-anytime rule protects parents but leaves the institute exposed: it hires teachers for the year, and a new centre opening mid-year could empty its batch overnight. A no-refund rule is what families suffer from today. FeeBack sits between them:
+
+| When the student leaves | Institute keeps | Family gets back |
+|---|---|---|
+| During the trial | the current month | every later month |
+| After the trial | the current month + notice (≤ 2 months) | every later month |
+| The institute closes the course | only months finished | everything else |
+
+The trial gives the family time to judge the coaching without risk. The notice gives the institute time to plan, and it makes families think before leaving on a whim. Both are capped in the contract and both are time-based, so nothing needs an arbiter. With no notice period, FeeBack matches the 2024 guidelines' pro-rata rule exactly.
 
 ## Try it in two minutes
 
@@ -44,7 +56,7 @@ Each browser gets two test wallets, one per role, funded with free testnet XLM, 
 | | Why they would use it |
 |---|---|
 | **Parents** | Paying upfront stops being a gamble. Leaving is a decision about the student, and the refund needs nobody's approval. |
-| **Institutes** | Parents say yes to a full-year fee more easily. Each month's fee is collectable the moment the month ends. The refund rule is followed without paperwork. |
+| **Institutes** | Parents say yes to a full-year fee more easily. Each month's fee is collectable the moment the month ends. A notice period of their choice protects them from sudden mid-year exits. |
 
 **Business model (proposal):** a small fee per enrolment, paid by the institute.
 
@@ -77,10 +89,10 @@ sequenceDiagram
 
 | Function | Who signs | What it does |
 |---|---|---|
-| `create_course(institute, name, token, monthly_fee, months, period)` | institute | Lists a course. Name 1–60 characters, 1–60 months, rejects fees that would overflow. |
+| `create_course(institute, name, token, monthly_fee, months, trial_months, notice_months, period)` | institute | Lists a course. Name 1–60 characters, 1–60 months, trial ≤ 3, notice ≤ 2, rejects fees that would overflow. |
 | `enroll(parent, course)` | parent | Moves `monthly_fee × months` into the contract. |
 | `release(enrollment)` | anyone | Pays the institute for months finished and not yet paid. |
-| `leave(enrollment)` | parent, or anyone once the course is closed | Pays the current month, refunds the rest, ends the enrollment. |
+| `leave(enrollment)` | parent, or anyone once the course is closed | Pays the current month (plus notice after the trial), refunds the rest, ends the enrollment. |
 | `close_course(course)` | institute | Stops new enrollments and freezes the months owed. |
 | `quote`, `course`, `enrollment`, `course_enrollments` | nobody | Reads. |
 
@@ -88,8 +100,8 @@ Events: `Enrolled`, `Released`, `Refunded`, `Closed`. Errors are typed (`BadCour
 
 ## Tests and checks
 
-- **15 contract tests** ([test.rs](contracts/feeback/src/test.rs)). They cover leaving in every month 0–13, with and without collecting first, and check that institute + refund always equals what the parent paid. They also cover signatures for each call, a parent trying to close a course, refunds after closing without signatures, payouts stopping at the close date, two courses staying separate, a parent without enough money, overflow, and events.
-- **7 web tests** ([util.test.ts](web/test/util.test.ts)). They check that the numbers shown on screen follow the same rules as the contract, and that errors and amounts are formatted correctly.
+- **18 contract tests** ([test.rs](contracts/feeback/src/test.rs)). They cover leaving in every month 0–13, with and without collecting first, and with a trial and notice period, and check that institute + refund always equals what the parent paid. Closing a course waives the notice, and trial and notice limits are enforced. They also cover signatures for each call, a parent trying to close a course, refunds after closing without signatures, payouts stopping at the close date, two courses staying separate, a parent without enough money, overflow, and events.
+- **10 web tests** ([util.test.ts](web/test/util.test.ts)). They run the same month-by-month cases as the contract tests against the numbers shown on screen, and check that terms, errors and amounts read correctly.
 - **On every push** ([testnet.yml](.github/workflows/testnet.yml)): `cargo fmt`, `clippy -D warnings`, contract tests and web tests run. The contract is redeployed only if its code changed. Then the full story runs on testnet with fresh accounts, [PROOF.md](PROOF.md) is updated, and the site build is checked.
 - **Every day** ([keep-alive.yml](.github/workflows/keep-alive.yml)): the contract's storage lifetime on testnet is extended, and the full story runs again, so the live app keeps working after submission.
 
@@ -119,9 +131,9 @@ npm run demo                                 # the full story on testnet, writes
 
 ## What FeeBack guarantees, and what it does not
 
-- **It guarantees** that a family never pays for a month that has not started, and can leave at any time without anyone's permission.
-- **It does not judge teaching quality.** A month counts once it begins. If the teaching is bad, the remedy is to leave, which costs only the current month. Judging quality would need an arbiter, and that arbiter could be pressured or bribed; leaving needs nobody.
-- **It does not need to detect a shutdown.** If a centre shuts without calling `close_course`, each parent presses Leave and gets every untaught month back. What a family can lose is the current month plus any months that start before they notice. A later version could let a parent pause payouts while they decide, or let a group of families mark a course as stopped.
+- **It guarantees** that a family never pays for more than the current month and the notice they agreed to before paying, and can leave at any time without anyone's permission.
+- **It does not judge teaching quality.** A month counts once it begins. If the teaching is bad, the remedy is to leave, which costs at most the current month and the notice. Judging quality would need an arbiter, and that arbiter could be pressured or bribed; leaving needs nobody.
+- **It does not need to detect a shutdown.** If a centre shuts without calling `close_course`, each parent presses Leave and gets every untaught month back. What a family can lose is the current month, the notice, and any months that start before they notice. A later version could let a parent pause payouts while they decide, or let a group of families mark a course as stopped.
 
 ## Limits
 

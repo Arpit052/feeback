@@ -3,12 +3,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { XLM, explain, type Course, type Enrollment } from "../src/chain.ts";
-import { esc, standing, xlm } from "../src/util.ts";
+import { esc, leaveCost, standing, terms, xlm } from "../src/util.ts";
 
 const FEE = 100n * XLM;
 const MONTH = 30;
-const course = (closed_at: bigint | null = null): Course => ({
-  name: "JEE 2027", institute: "G", token: "C", monthly_fee: FEE, months: 12, period: BigInt(MONTH), closed_at,
+const course = (closed_at: bigint | null = null, trial_months = 0, notice_months = 0): Course => ({
+  name: "JEE 2027", institute: "G", token: "C", monthly_fee: FEE, months: 12, trial_months, notice_months,
+  period: BigInt(MONTH), closed_at,
 });
 const enrollment = (over: Partial<Enrollment> = {}): Enrollment => ({
   course: 0, parent: "G", start: 0n, paid_months: 0, final_months: null, refunded: 0n, ...over,
@@ -70,4 +71,29 @@ test("amounts and text are formatted safely", () => {
   assert.equal(xlm(15_000_000n), "1.5 XLM");
   assert.equal(xlm(-2n * XLM), "-2 XLM");
   assert.equal(esc(`<b onclick="x">'&'</b>`), "&lt;b onclick=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/b&gt;");
+});
+
+test("trial costs one month, notice applies after it (same cases as the contract test)", () => {
+  for (let month = 0; month <= 13; month++) {
+    const s = standing(course(null, 2, 1), enrollment(), month * MONTH + 1);
+    const done = Math.min(12, month);
+    const used = done < 2 ? done + 1 : Math.min(12, done + 2);
+    assert.equal(s.usedIfLeave, used, `month ${month}`);
+    assert.equal(s.refundIfLeave, FEE * BigInt(12 - used), `month ${month}`);
+    assert.equal(s.inTrial, done < 2, `month ${month}`);
+  }
+});
+
+test("closing a course waives the notice", () => {
+  const s = standing(course(BigInt(5 * MONTH + 1), 2, 1), enrollment(), 9 * MONTH);
+  assert.equal(s.usedIfLeave, 5);
+  assert.equal(s.noticeIfLeave, 0);
+});
+
+test("terms and leaving cost read as plain sentences", () => {
+  assert.equal(terms(course(null, 2, 1)), "2-month trial, then 1 month notice");
+  assert.equal(terms(course(null, 0, 2)), "2 months notice when leaving");
+  assert.equal(terms(course()), "No notice period");
+  assert.equal(leaveCost(standing(course(null, 2, 1), enrollment(), 3 * MONTH + 1)), "Month 4 counts as taught, plus 1 month notice.");
+  assert.equal(leaveCost(standing(course(null, 2, 1), enrollment(), 1)), "Month 1 counts as taught.");
 });

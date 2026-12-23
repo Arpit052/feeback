@@ -29,6 +29,8 @@ fn setup<'a>() -> T<'a> {
         &asset.address(),
         &FEE,
         &12,
+        &0,
+        &0,
         &MONTH,
     );
     let token = token::Client::new(&env, &asset.address());
@@ -125,23 +127,23 @@ fn bad_courses_are_rejected() {
         "a very long course name that goes on and on past sixty characters, which is too long",
     );
     assert_eq!(
-        t.c.try_create_course(&t.institute, &n, &tok, &0, &12, &MONTH),
+        t.c.try_create_course(&t.institute, &n, &tok, &0, &12, &0, &0, &MONTH),
         Err(Ok(Error::BadCourse))
     );
     assert_eq!(
-        t.c.try_create_course(&t.institute, &n, &tok, &FEE, &0, &MONTH),
+        t.c.try_create_course(&t.institute, &n, &tok, &FEE, &0, &0, &0, &MONTH),
         Err(Ok(Error::BadCourse))
     );
     assert_eq!(
-        t.c.try_create_course(&t.institute, &n, &tok, &FEE, &12, &0),
+        t.c.try_create_course(&t.institute, &n, &tok, &FEE, &12, &0, &0, &0),
         Err(Ok(Error::BadCourse))
     );
     assert_eq!(
-        t.c.try_create_course(&t.institute, &empty, &tok, &FEE, &12, &MONTH),
+        t.c.try_create_course(&t.institute, &empty, &tok, &FEE, &12, &0, &0, &MONTH),
         Err(Ok(Error::BadCourse))
     );
     assert_eq!(
-        t.c.try_create_course(&t.institute, &long, &tok, &FEE, &12, &MONTH),
+        t.c.try_create_course(&t.institute, &long, &tok, &FEE, &12, &0, &0, &MONTH),
         Err(Ok(Error::BadCourse))
     );
     assert_eq!(t.c.try_course_enrollments(&99), Err(Ok(Error::NoCourse)));
@@ -237,6 +239,8 @@ fn courses_do_not_affect_each_other() {
         &t.token.address,
         &50,
         &6,
+        &0,
+        &0,
         &MONTH,
     );
     let a = t.c.enroll(&t.parent, &t.course);
@@ -264,7 +268,16 @@ fn a_fee_that_would_overflow_is_rejected() {
     let t = setup();
     let n = String::from_str(&t.env, "Overflow");
     assert_eq!(
-        t.c.try_create_course(&t.institute, &n, &t.token.address, &i128::MAX, &2, &MONTH),
+        t.c.try_create_course(
+            &t.institute,
+            &n,
+            &t.token.address,
+            &i128::MAX,
+            &2,
+            &0,
+            &0,
+            &MONTH
+        ),
         Err(Ok(Error::BadCourse))
     );
 }
@@ -278,4 +291,67 @@ fn leaving_publishes_an_event() {
     t.c.leave(&e);
     let ours = t.env.events().all().filter_by_contract(&t.c.address);
     assert_eq!(ours.events().len(), 1);
+}
+
+/// A 12-month course with a 2-month trial and 1 month of notice.
+fn fair_course(t: &T) -> u32 {
+    t.c.create_course(
+        &t.institute,
+        &String::from_str(&t.env, "Fair batch"),
+        &t.token.address,
+        &FEE,
+        &12,
+        &2,
+        &1,
+        &MONTH,
+    )
+}
+
+#[test]
+fn trial_costs_one_month_and_notice_applies_after_it() {
+    for month in 0..=13u64 {
+        let t = setup();
+        let course = fair_course(&t);
+        let e = t.c.enroll(&t.parent, &course);
+        t.wait(month * MONTH + 1);
+        let done = month.min(12) as i128;
+        let used = if done < 2 {
+            done + 1
+        } else {
+            (done + 2).min(12)
+        };
+        assert_eq!(t.c.quote(&e).months_used as i128, used, "month {month}");
+        assert_eq!(t.c.leave(&e), (12 - used) * FEE, "month {month}");
+        assert_eq!(t.token.balance(&t.institute), used * FEE, "month {month}");
+        assert_eq!(t.held(), 0);
+    }
+}
+
+#[test]
+fn closing_a_course_waives_the_notice_period() {
+    let t = setup();
+    let course = fair_course(&t);
+    let e = t.c.enroll(&t.parent, &course);
+    t.wait(5 * MONTH + 1);
+    t.c.close_course(&course);
+    assert_eq!(t.c.leave(&e), 7 * FEE);
+    assert_eq!(t.token.balance(&t.institute), 5 * FEE);
+}
+
+#[test]
+fn trial_and_notice_have_limits() {
+    let t = setup();
+    let n = String::from_str(&t.env, "Too strict");
+    let tok = t.token.address.clone();
+    assert_eq!(
+        t.c.try_create_course(&t.institute, &n, &tok, &FEE, &12, &4, &0, &MONTH),
+        Err(Ok(Error::BadCourse))
+    );
+    assert_eq!(
+        t.c.try_create_course(&t.institute, &n, &tok, &FEE, &12, &0, &3, &MONTH),
+        Err(Ok(Error::BadCourse))
+    );
+    let ok =
+        t.c.create_course(&t.institute, &n, &tok, &FEE, &12, &3, &2, &MONTH);
+    assert_eq!(t.c.course(&ok).notice_months, 2);
 }

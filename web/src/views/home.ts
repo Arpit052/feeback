@@ -12,30 +12,31 @@ const FEE = 8000;
 const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
 const LEFT_IN = 3; // July
+const NOTICE = 1; // months, after a 2-month trial
 
 /** The hero example: a student who leaves in July, shown on the April to March academic year. */
 function timeline(): string {
-  const taught = LEFT_IN + 1;
+  const kept = LEFT_IN + 1 + NOTICE;
   const dots = MONTHS.map((m, i) => {
-    const state = i < LEFT_IN ? "paid" : i === LEFT_IN ? "left" : "back";
+    const state = i < LEFT_IN ? "paid" : i === LEFT_IN ? "left" : i < kept ? "notice" : "back";
     return `<li class="tl-m ${state}"><span class="tl-dot"></span><b>${m}</b></li>`;
   }).join("");
   const at = (LEFT_IN / (MONTHS.length - 1)) * 100;
   return `<figcaption>
-      <span class="who"><b>Riya</b>, ${rupees(FEE)} a month</span>
+      <span class="who"><b>Riya</b>, ${rupees(FEE)} a month, ${NOTICE} month notice</span>
       <span class="tag">Left in ${FULL[LEFT_IN]}</span>
     </figcaption>
     <div class="tl-sum">
-      <div><small>Paid to institute</small><b>${rupees(taught * FEE)}</b></div>
-      <div class="r"><small>Back to parents</small><b class="green">${rupees((12 - taught) * FEE)}</b></div>
+      <div><small>Paid to institute</small><b>${rupees(kept * FEE)}</b></div>
+      <div class="r"><small>Back to parents</small><b class="green">${rupees((12 - kept) * FEE)}</b></div>
     </div>
-    <div class="tl" style="--at:${at}%">
+    <div class="tl" style="--at:${at}%; --kept:${((kept - 1) / (MONTHS.length - 1)) * 100}%">
       <span class="tl-flag">Riya leaves in ${FULL[LEFT_IN]}</span>
       <ol aria-label="Academic year, April 2026 to March 2027">${dots}</ol>
     </div>
     <div class="tl-boxes">
-      <div class="tl-box"><b>Apr – ${MONTHS[LEFT_IN]}</b><span>${taught} months taught. ${FULL[LEFT_IN]} counts as taught.</span></div>
-      <div class="tl-box back"><b>${MONTHS[LEFT_IN + 1]} – Mar</b><span>${12 - taught} months never taught. ${rupees(FEE)} each comes back the moment she leaves.</span></div>
+      <div class="tl-box"><b>Apr – ${MONTHS[kept - 1]}</b><span>${LEFT_IN + 1} months taught, ${FULL[LEFT_IN]} included, plus ${FULL[kept - 1]} as notice.</span></div>
+      <div class="tl-box back"><b>${MONTHS[kept]} – Mar</b><span>${12 - kept} months never taught. ${rupees(FEE)} each comes back the moment she leaves.</span></div>
     </div>
     <p class="tl-year">Academic year April 2026 to March 2027</p>`;
 }
@@ -56,7 +57,7 @@ export function renderHome(root: HTMLElement) {
         <p class="kicker">Coaching fees on Stellar</p>
         <h1>Wrong coaching? Your child can still leave.</h1>
         <p class="lede">Families take loans and spend savings to pay a year of coaching upfront. Once it is paid, a student who is struggling, or in the wrong place, stays anyway, because leaving means losing the money.</p>
-        <p class="lede">FeeBack holds the fee in a contract. The institute is paid for each month it teaches, and the months not taught always come back.</p>
+        <p class="lede">FeeBack holds the fee in a contract. The institute is paid for each month it teaches. If the student leaves, the rest comes back at once, after a short notice the institute sets upfront.</p>
         <div class="actions">
           <a class="btn green" href="#/institute">Create a course</a>
           <a class="btn line-dark" href="#/parent">Join with a course link</a>
@@ -83,9 +84,9 @@ export function renderHome(root: HTMLElement) {
       <ol class="steps">
         <li class="card"><b>The parent pays into FeeBack</b>The whole fee waits in a contract on Stellar. Nobody can take it out by hand, not the institute and not FeeBack.</li>
         <li class="card"><b>The institute is paid monthly</b>After each month is taught, that month's fee can be collected. Never a month in advance.</li>
-        <li class="card"><b>Leaving returns the rest</b>The current month counts as taught. Every later month goes back to the parent at once. A parent never needs the institute's permission to leave, so no family is stuck waiting on a centre that has shut.</li>
+        <li class="card"><b>Leaving returns the rest</b>During the trial, leaving costs only the current month. After it, the institute also keeps the notice it set upfront, at most 2 months. Every later month goes back at once, and no permission is needed.</li>
       </ol>
-      <p class="fine">What FeeBack guarantees: you never pay for a month that has not started. It does not judge how well a month was taught. If the teaching is not working, leaving is the remedy, and it costs only the current month.</p>
+      <p class="fine">What FeeBack guarantees: you never pay for more than the current month and the notice you agreed to before paying. If the institute closes the course, not even that. It does not judge how well a month was taught. If the teaching is not working, leaving is the remedy.</p>
     </section>
 
     <section class="wrap band why">
@@ -112,7 +113,7 @@ export function renderHome(root: HTMLElement) {
     <section class="wrap band inst">
       <div class="band-head">
         <h2>What the institute gets</h2>
-        <p>FeeBack only works if institutes list their courses on it. This is why they would.</p>
+        <p>FeeBack only works if institutes list their courses on it, so the rules protect them too.</p>
       </div>
       <div class="cols">
         <article class="card">
@@ -124,8 +125,8 @@ export function renderHome(root: HTMLElement) {
           <p>The whole fee is already in the contract on day one. Each month's share can be collected as soon as the month ends, with no instalments to chase.</p>
         </article>
         <article class="card">
-          <h3>The refund rule, handled</h3>
-          <p>The 2024 guidelines ask for pro-rata refunds within 10 days, and the Delhi State Consumer Commission has said advance fees can only be used for the period being taught. FeeBack does both by design.</p>
+          <h3>Notice, not a cliff</h3>
+          <p>A student who leaves after the trial still pays the notice you set, up to 2 months, so a mid-year move to a new centre does not hit you overnight. Parents see the terms before they pay.</p>
         </article>
       </div>
     </section>

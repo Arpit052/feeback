@@ -40,6 +40,10 @@ export interface Standing {
   current: number;
   /** What leaving now would cost and return. */
   usedIfLeave: number;
+  /** Notice months included in usedIfLeave: 0 during the trial or after the course is closed. */
+  noticeIfLeave: number;
+  /** True while the current month is inside the trial. */
+  inTrial: boolean;
   refundIfLeave: bigint;
   left: boolean;
   closed: boolean;
@@ -58,7 +62,10 @@ export function standing(c: Course, e: Enrollment, nowSeconds = Date.now() / 100
   const until = closed ? Number(c.closed_at) : nowSeconds;
   const completed = Math.max(0, Math.min(c.months, Math.floor((until - start) / period)));
   const left = e.final_months !== null && e.final_months !== undefined;
-  const usedIfLeave = closed ? completed : Math.min(c.months, completed + 1);
+  const inTrial = completed < c.trial_months;
+  const notice = closed || inTrial ? 0 : c.notice_months;
+  const usedIfLeave = closed ? completed : Math.min(c.months, completed + 1 + notice);
+  const noticeIfLeave = closed ? 0 : Math.max(0, usedIfLeave - Math.min(c.months, completed + 1));
   const total = c.monthly_fee * BigInt(c.months);
   const held = total - c.monthly_fee * BigInt(e.paid_months) - e.refunded;
   const finished = completed >= c.months;
@@ -66,6 +73,8 @@ export function standing(c: Course, e: Enrollment, nowSeconds = Date.now() / 100
     completed,
     current: left || closed || finished ? 0 : completed + 1,
     usedIfLeave,
+    noticeIfLeave,
+    inTrial: inTrial && !closed && !left,
     refundIfLeave: left ? 0n : c.monthly_fee * BigInt(c.months - usedIfLeave),
     left,
     closed,
@@ -73,6 +82,22 @@ export function standing(c: Course, e: Enrollment, nowSeconds = Date.now() / 100
     total,
     nextAt: start + (completed + 1) * period,
   };
+}
+
+const months = (n: number) => `${n} month${n === 1 ? "" : "s"}`;
+
+/** The course's leaving terms in one line, e.g. "2-month trial, then 1 month notice". */
+export function terms(c: Course): string {
+  const trial = c.trial_months ? `${c.trial_months}-month trial` : "";
+  const notice = c.notice_months ? `${months(c.notice_months)} notice` : "no notice";
+  if (!trial) return c.notice_months ? `${months(c.notice_months)} notice when leaving` : "No notice period";
+  return `${trial}, then ${notice}`;
+}
+
+/** What leaving now costs, in words: "Month 4 counts as taught, plus 1 month notice." */
+export function leaveCost(s: Standing): string {
+  const base = `Month ${s.current} counts as taught`;
+  return s.noticeIfLeave ? `${base}, plus ${months(s.noticeIfLeave)} notice.` : `${base}.`;
 }
 
 export function countdown(toSeconds: number): string {

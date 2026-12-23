@@ -2,7 +2,7 @@ import * as chain from "../chain.ts";
 import type { Signer } from "../chain.ts";
 import deployment from "../deployment.json";
 import { act, footer, status, topbar, txLink } from "../ui.ts";
-import { countdown, esc, monthLength, short, standing, when, xlm } from "../util.ts";
+import { countdown, esc, leaveCost, monthLength, short, standing, terms, when, xlm } from "../util.ts";
 import { kind, setKind, wallet } from "../wallet.ts";
 
 const CONTRACT = (deployment as { contractId?: string }).contractId ?? "";
@@ -123,7 +123,7 @@ class CourseView {
     return `
       <div class="course-head"><div>
         <h1 class="title">${esc(c.name)}</h1>
-        <p class="meta">Listed by institute ${short(c.institute)}. ${xlm(c.monthly_fee)} a month for ${c.months} months. One month here lasts ${monthLength(c.period)}.</p>
+        <p class="meta">Listed by institute ${short(c.institute)}. ${xlm(c.monthly_fee)} a month for ${c.months} months, ${terms(c).toLowerCase()}. One month here lasts ${monthLength(c.period)}.</p>
       </div></div>
       <div class="split">
         <section class="book">
@@ -131,8 +131,8 @@ class CourseView {
           <ul class="promises">
             <li>Your money goes into FeeBack, not to the institute.</li>
             <li>The institute can only collect a month's fee after that month is taught.</li>
-            <li>If your child leaves, the current month counts as taught and every later month comes back to you at once.</li>
-            <li>If the institute closes the course, only finished months count.</li>
+            <li>${leavePromise(c)}</li>
+            <li>If the institute closes the course, only finished months count, with no notice.</li>
           </ul>
           <div class="book-foot">
             ${closed ? `<p class="status error">The institute closed this course, so it no longer takes new students.</p>`
@@ -140,7 +140,7 @@ class CourseView {
             <p class="status" id="out" aria-live="polite"></p>
           </div>
         </section>
-        <aside class="note"><h2>This is a test</h2><p>Your test wallet was given free testnet XLM. Paying uses that test money and shows each step on Stellar Explorer.</p></aside>
+        <aside class="note"><h2>This is a test</h2><p>Paying uses free testnet XLM, not real money, and every step links to Stellar Explorer.</p></aside>
       </div>`;
   }
 
@@ -155,7 +155,7 @@ class CourseView {
     for (let m = 1; m <= e.paid_months; m++) {
       held -= fee;
       const at = Math.min(start + m * period, Date.now() / 1000);
-      rows.push(`<tr><td>${when(at)}</td><td>Month ${m} ${m <= taughtByLeave ? "taught" : "counted on leaving"}</td><td class="n out">${xlm(fee)}</td><td class="n back"></td><td class="n">${xlm(held)}</td></tr>`);
+      rows.push(`<tr><td>${when(at)}</td><td>Month ${m} ${m <= taughtByLeave ? "taught" : m === taughtByLeave + 1 ? "in progress when leaving" : "notice"}</td><td class="n out">${xlm(fee)}</td><td class="n back"></td><td class="n">${xlm(held)}</td></tr>`);
     }
     if (!s.left) {
       for (let m = e.paid_months + 1; m <= s.completed; m++) {
@@ -177,10 +177,10 @@ class CourseView {
       : s.refundIfLeave === 0n
       ? `<p class="meter-label">The course is fully taught</p><p class="meter">0 XLM</p><p class="meter-sub">Every month was taught, so nothing is left to return.</p>`
       : `<p class="meter-label">If your child leaves now</p><p class="meter" id="meter">${xlm(s.refundIfLeave)}</p>
-         <p class="meter-sub">comes back to you at once. Month ${s.current} counts as taught. <span id="clock"></span></p>
+         <p class="meter-sub">comes back to you at once. ${leaveCost(s)}${s.inTrial ? " You are in the trial." : ""} <span id="clock"></span></p>
          <button class="btn gold" id="leave" type="button">Leave the course…</button>
          <div class="confirm" id="confirm" ${this.confirming ? "" : "hidden"}>
-           <p><b>Leave ${esc(c.name)}?</b> Month ${s.current} counts as taught, so ${xlm(s.refundIfLeave)} goes back to your wallet now. This enrollment then ends.</p>
+           <p><b>Leave ${esc(c.name)}?</b> ${leaveCost(s)} ${xlm(s.refundIfLeave)} goes back to your wallet now. This enrollment then ends.</p>
            <button class="btn gold" id="leave-yes" type="button">Leave and take back ${xlm(s.refundIfLeave)}</button>
            <button class="btn line" id="leave-no" type="button">Stay in the course</button>
          </div>`;
@@ -209,7 +209,7 @@ class CourseView {
     const clock = this.body.querySelector<HTMLElement>("#clock");
     if (!clock || !this.mine || !this.course) return;
     const s = standing(this.course, this.mine.e);
-    const after = this.course.monthly_fee * BigInt(Math.max(0, this.course.months - s.usedIfLeave - 1));
+    const after = standing(this.course, this.mine.e, s.nextAt + 1).refundIfLeave;
     clock.textContent = s.current < this.course.months
       ? `Month ${s.current + 1} starts in ${countdown(s.nextAt)}, then this becomes ${xlm(after)}.`
       : "This is the last month.";
@@ -261,4 +261,13 @@ function chipFor(role: "institute" | "parent") {
   return kind(role) === "freighter"
     ? { label: "Freighter", switchTo: "Use test wallet" }
     : { label: `${label} test wallet`, switchTo: "Use Freighter" };
+}
+
+/** The leaving promise shown before a parent pays, in the course's own terms. */
+function leavePromise(c: chain.Course): string {
+  const base = "If your child leaves, the current month counts as taught";
+  if (!c.notice_months) return `${base} and every later month comes back to you at once.`;
+  const n = `${c.notice_months} month${c.notice_months > 1 ? "s" : ""}`;
+  const trial = c.trial_months ? `After the first ${c.trial_months} month${c.trial_months > 1 ? "s" : ""}, the institute` : "The institute";
+  return `${base}. ${trial} also keeps ${n} of notice. Every month after that comes back to you at once.`;
 }

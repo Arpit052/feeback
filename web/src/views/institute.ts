@@ -2,7 +2,7 @@ import * as chain from "../chain.ts";
 import type { Signer } from "../chain.ts";
 import deployment from "../deployment.json";
 import { act, footer, status, topbar, txLink } from "../ui.ts";
-import { esc, monthLength, short, standing, when, xlm } from "../util.ts";
+import { esc, monthLength, short, standing, terms, when, xlm } from "../util.ts";
 import { myCourses, rememberCourse, kind, setKind, wallet } from "../wallet.ts";
 
 const CONTRACT = (deployment as { contractId?: string }).contractId ?? "";
@@ -73,6 +73,15 @@ function listView(body: HTMLElement, me: Signer) {
             <label>Fee per month, XLM<input name="fee" type="number" min="1" step="1" required value="100"></label>
             <label>Number of months<input name="months" type="number" min="1" max="60" step="1" required value="12"></label>
           </div>
+          <div class="row2">
+            <label>Trial
+              <select name="trial">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${n === 2 ? "selected" : ""}>${n ? `First ${n} month${n > 1 ? "s" : ""}` : "No trial"}</option>`).join("")}</select>
+            </label>
+            <label>Notice after the trial
+              <select name="notice">${[0, 1, 2].map((n) => `<option value="${n}" ${n === 1 ? "selected" : ""}>${n ? `${n} month${n > 1 ? "s" : ""}` : "None"}</option>`).join("")}</select>
+            </label>
+          </div>
+          <p class="hint small" id="terms-hint"></p>
           <label>Length of one month
             <select name="period">${PERIODS.map(([t, s], i) => `<option value="${s}" ${i === 0 ? "selected" : ""}>${t}</option>`).join("")}</select>
           </label>
@@ -93,8 +102,17 @@ function listView(body: HTMLElement, me: Signer) {
     const f = Number(form.fee.value), m = Number(form.months.value);
     total.textContent = f > 0 && m > 0 ? `Parents pay ${xlm(BigInt(Math.round(f)) * BigInt(Math.round(m)) * chain.XLM)} upfront, into FeeBack.` : "";
   };
-  form.addEventListener("input", showTotal);
+  const hint = body.querySelector<HTMLElement>("#terms-hint")!;
+  const showTerms = () => {
+    const t = Number(form.trial.value), n = Number(form.notice.value);
+    const during = t ? `Leaving in the first ${t} month${t > 1 ? "s" : ""} costs only the current month. ` : "";
+    const after = n ? `After that, you also keep ${n} month${n > 1 ? "s" : ""} of notice.` : t ? "After that, leaving still costs only the current month." : "Leaving always costs only the current month.";
+    hint.textContent = during + after + (n ? "" : " This matches the 2024 coaching guidelines exactly.");
+  };
+  form.addEventListener("input", () => { showTotal(); showTerms(); });
+  form.addEventListener("change", showTerms);
   showTotal();
+  showTerms();
 
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -106,7 +124,8 @@ function listView(body: HTMLElement, me: Signer) {
     if (!Number.isInteger(months) || months < 1 || months > 60) return status(out, "error", "A course can run from 1 to 60 months.");
     const btn = form.querySelector<HTMLButtonElement>("button")!;
     const r = await act(btn, out, "Listing…",
-      () => chain.createCourse(CONTRACT, me, name, BigInt(fee) * chain.XLM, months, BigInt(form.period.value)),
+      () => chain.createCourse(CONTRACT, me, name, BigInt(fee) * chain.XLM, months,
+        Number(form.trial.value), Number(form.notice.value), BigInt(form.period.value)),
       (r) => `Course listed. ${txLink(r.hash)}`);
     if (r) {
       rememberCourse(CONTRACT, r.courseId);
@@ -121,7 +140,7 @@ function listView(body: HTMLElement, me: Signer) {
         chain.readCourseEnrollments(CONTRACT, me.publicKey(), id),
       ]);
       return `<a class="course-row" href="#/institute/${id}">
-        <span><strong>${esc(c.name)}</strong><small>${xlm(c.monthly_fee)} a month, ${c.months} months${c.closed_at !== null ? ", closed" : ""}</small></span>
+        <span><strong>${esc(c.name)}</strong><small>${xlm(c.monthly_fee)} a month, ${c.months} months, ${terms(c).toLowerCase()}${c.closed_at !== null ? ", closed" : ""}</small></span>
         <span class="count">${list.length} student${list.length === 1 ? "" : "s"}</span>
       </a>`;
     })).then((rows) => {
@@ -145,7 +164,7 @@ async function courseView(body: HTMLElement, me: Signer, id: number, refreshChip
     <div class="course-head">
       <div>
         <h1 class="title">${esc(course.name)}</h1>
-        <p class="meta">${xlm(course.monthly_fee)} a month for ${course.months} months. One month here lasts ${monthLength(course.period)}.</p>
+        <p class="meta">${xlm(course.monthly_fee)} a month for ${course.months} months, ${terms(course).toLowerCase()}. One month here lasts ${monthLength(course.period)}.</p>
       </div>
       <span class="badge" id="state"></span>
     </div>

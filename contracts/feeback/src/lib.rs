@@ -4,9 +4,18 @@
 //! institute. The institute is paid one month at a time, for months already
 //! taught. If the student leaves, the institute keeps the months used so far
 //! (the current month counts as used) and the rest goes straight back to the
-//! parent in the same transaction. This is the pro-rata refund rule from
-//! India's 2024 coaching-centre guidelines, enforced by code.
+//! parent in the same transaction.
+//!
+//! To be fair to the institute as well, a course can have a trial and a
+//! notice period. Leaving during the trial costs only the current month.
+//! Leaving after it also costs the notice months, so the institute has time
+//! to plan. If the institute closes the course itself, neither applies and it
+//! keeps only the months it finished. With no notice period this is exactly
+//! the pro-rata refund rule in India's 2024 coaching-centre guidelines.
 #![no_std]
+// A course is defined by its terms, so create_course takes them all as arguments,
+// and the contract macros generate wrappers with the same long signature.
+#![allow(clippy::too_many_arguments)]
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, token, Address, Env,
     String, Vec,
@@ -32,6 +41,10 @@ pub struct Course {
     pub token: Address,
     pub monthly_fee: i128,
     pub months: u32,
+    /// Months at the start in which leaving costs only the current month.
+    pub trial_months: u32,
+    /// Extra months the institute keeps when a student leaves after the trial.
+    pub notice_months: u32,
     /// Length of one month in seconds (short in the demo).
     pub period: u64,
     pub closed_at: Option<u64>,
@@ -100,6 +113,11 @@ pub struct Closed {
     pub at: u64,
 }
 
+/// Longest trial a course can offer, in months.
+pub const MAX_TRIAL: u32 = 3;
+/// Longest notice period a course can ask for, in months.
+pub const MAX_NOTICE: u32 = 2;
+
 #[contract]
 pub struct FeeBack;
 
@@ -112,6 +130,8 @@ impl FeeBack {
         token: Address,
         monthly_fee: i128,
         months: u32,
+        trial_months: u32,
+        notice_months: u32,
         period: u64,
     ) -> Result<u32, Error> {
         institute.require_auth();
@@ -119,6 +139,8 @@ impl FeeBack {
             || name.len() > 60
             || monthly_fee <= 0
             || !(1..=60).contains(&months)
+            || trial_months > MAX_TRIAL
+            || notice_months > MAX_NOTICE
             || period == 0
         {
             return Err(Error::BadCourse);
@@ -136,6 +158,8 @@ impl FeeBack {
                 token,
                 monthly_fee,
                 months,
+                trial_months,
+                notice_months,
                 period,
                 closed_at: None,
             },
@@ -203,7 +227,8 @@ impl FeeBack {
     }
 
     /// The student leaves. The institute keeps the months used, including the
-    /// current one, and the parent gets the rest back at once. After the
+    /// current one and any notice months, and the parent gets the rest back
+    /// at once. After the
     /// institute closes a course, anyone can trigger this for any family.
     pub fn leave(env: Env, enrollment_id: u32) -> Result<i128, Error> {
         let mut e = enrollment(&env, enrollment_id)?;
@@ -293,15 +318,20 @@ fn completed(env: &Env, c: &Course, e: &Enrollment) -> u32 {
     m.min(c.months as u64) as u32
 }
 
-/// Months charged when leaving: the current month counts, unless the
-/// institute closed the course, in which case only finished months count.
+/// Months charged when leaving. During the trial: the current month. After
+/// it: the current month plus the notice months. If the institute closed the
+/// course: only the months it finished.
 fn used_on_exit(env: &Env, c: &Course, e: &Enrollment) -> u32 {
     let done = completed(env, c, e);
     if c.closed_at.is_some() {
-        done
-    } else {
-        (done + 1).min(c.months)
+        return done;
     }
+    let notice = if done < c.trial_months {
+        0
+    } else {
+        c.notice_months
+    };
+    (done + 1 + notice).min(c.months)
 }
 
 fn pay_institute(env: &Env, c: &Course, e: &mut Enrollment, months: u32) -> i128 {

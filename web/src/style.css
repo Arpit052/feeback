@@ -92,7 +92,7 @@ a { color: var(--accent-ink); }
 .tl-sum .green { color: var(--back); font-size: 44px; }
 .tl { position: relative; margin-top: 52px; }
 .tl::before { content: ""; position: absolute; left: 4.17%; right: 4.17%; top: 9px; height: 3px;
-  background: linear-gradient(90deg, var(--ink) 0 var(--at), #BFE9D8 var(--at)); }
+  background: linear-gradient(90deg, var(--ink) 0 var(--kept, var(--at)), #BFE9D8 var(--kept, var(--at))); }
 .tl-flag { position: absolute; top: -40px; left: calc(4.17% + var(--at) * 0.9166); transform: translateX(-50%);
   background: var(--ink); color: #FFFFFF; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 7px; white-space: nowrap; }
 .tl ol { position: relative; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
@@ -100,6 +100,7 @@ a { color: var(--accent-ink); }
 .tl-dot { width: 14px; height: 14px; margin: 3px 0; border-radius: 50%; box-sizing: border-box; }
 .tl-m.paid .tl-dot { background: var(--ink); }
 .tl-m.left .tl-dot { width: 20px; height: 20px; margin: 0; background: #FFFFFF; border: 4px solid var(--back); }
+.tl-m.notice .tl-dot { background: #FFFFFF; border: 3px solid var(--ink); }
 .tl-m.back .tl-dot { background: #FFFFFF; border: 2.5px solid var(--back); }
 .tl-m.back b { color: #0B6E4E; }
 .tl-boxes { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; margin-top: 24px; font-size: 13px; }
@@ -272,3 +273,5 @@ input:focus, select:focus { border-color: var(--accent); background: #FFFFFF; ou
 
 /* A message that stands alone in a page body gets room to breathe. */
 #body > .status:only-child { margin: 48px 0 24px; font-size: 16px; }
+
+.hint.small { font-size: 13px; margin: -4px 0 4px; }
