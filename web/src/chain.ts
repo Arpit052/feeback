@@ -91,8 +91,9 @@ function rejection(sent: rpc.Api.SendTransactionResponse): string {
 
 /**
  * Simulates, signs and sends one contract call, then waits for it to land.
- * A testnet node can lag a ledger behind and hand out an old sequence number when a wallet
- * sends twice in a row. Such a transaction never ran, so it is safe to rebuild and resend.
+ * A testnet node can lag a ledger behind: it may hand out an old sequence number, or simulate
+ * on old state so the transaction fails on chain. Neither changes anything but the fee, so
+ * the call is rebuilt, simulated again and resent, up to four times.
  */
 async function send(kp: Signer, op: xdr.Operation) {
   for (let attempt = 1; ; attempt++) {
@@ -116,6 +117,13 @@ async function send(kp: Signer, op: xdr.Operation) {
       throw new ChainError(`The network did not accept the transaction (${reason}). Try again in a moment.`);
     }
     const done = await server.pollTransaction(sent.hash, { attempts: 30 });
+    if (done.status === rpc.Api.GetTransactionStatus.FAILED && attempt < 4) {
+      // A failed transaction changes nothing but the fee. It usually means the simulation ran
+      // on a node a ledger behind. Simulating again on fresh state either succeeds or reports
+      // the real contract error.
+      await sleep(3000 * attempt);
+      continue;
+    }
     if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
       throw new ChainError(`The transaction did not go through (${done.status}).`);
     }
