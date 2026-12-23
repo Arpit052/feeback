@@ -48,9 +48,11 @@ Each browser gets two test wallets, one per role, funded with free testnet XLM, 
 
 **Business model (proposal):** a small fee per enrolment, paid by the institute.
 
-**Path to real money:** the parent pays by UPI, a licensed on-ramp turns rupees into a stablecoin such as USDC on Stellar, the contract runs exactly as on testnet, and refunds go back to the parent's bank through an off-ramp. The contract already takes any Stellar token, so moving from test XLM to USDC is a configuration change, not a rewrite. A launch still needs a licensed partner in India and a legal review.
+**Path to real money:** the parent pays by UPI, a licensed on-ramp turns rupees into a stablecoin such as USDC on Stellar, the contract runs exactly as on testnet, and refunds go back to the parent's bank through an off-ramp. The contract already takes any Stellar token, so moving from test XLM to USDC is a configuration change, not a rewrite. A launch still needs licensed on- and off-ramp partners in India (Stellar anchors already handle this in other countries) and a legal review under Indian payment and crypto rules. Until then, the realistic first market is institutes and families that already hold stablecoins, or a regulated escrow partner running the same rules.
 
 **Why Stellar:** fees are a fraction of a cent, so monthly payouts of small amounts make sense; ledgers close in about 5 seconds, so a refund lands while the parent is still on the page; and USDC and local on- and off-ramps already exist on the network.
+
+**Beyond coaching:** the same contract works for any service paid in advance and delivered month by month, such as hostels, gyms or school fees. We start with coaching because the problem, the rule and the evidence are clearest there.
 
 ## How it works
 
@@ -115,9 +117,14 @@ npm run demo                                 # the full story on testnet, writes
 - `web/src/freighter.ts`, `web/src/wallet.ts`: Freighter and the browser test wallets
 - `web/scripts/demo.ts`: the scripted testnet story behind PROOF.md
 
+## What FeeBack guarantees, and what it does not
+
+- **It guarantees** that a family never pays for a month that has not started, and can leave at any time without anyone's permission.
+- **It does not judge teaching quality.** A month counts once it begins. If the teaching is bad, the remedy is to leave, which costs only the current month. Judging quality would need an arbiter, and that arbiter could be pressured or bribed; leaving needs nobody.
+- **It does not need to detect a shutdown.** If a centre shuts without calling `close_course`, each parent presses Leave and gets every untaught month back. What a family can lose is the current month plus any months that start before they notice. A later version could let a parent pause payouts while they decide, or let a group of families mark a course as stopped.
+
 ## Limits
 
-- It does not judge teaching quality. An unhappy family still has to leave to get the unused months back.
 - Testnet only, with test XLM. Not audited and not legal advice.
 - Course data uses the network's default storage lifetime. The daily job extends the contract itself; a real deployment would also extend long courses.
 

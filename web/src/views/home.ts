@@ -83,8 +83,9 @@ export function renderHome(root: HTMLElement) {
       <ol class="steps">
         <li class="card"><b>The parent pays into FeeBack</b>The whole fee waits in a contract on Stellar. Nobody can take it out by hand, not the institute and not FeeBack.</li>
         <li class="card"><b>The institute is paid monthly</b>After each month is taught, that month's fee can be collected. Never a month in advance.</li>
-        <li class="card"><b>Leaving returns the rest</b>The current month counts as taught. Every later month goes back to the parent at once. If the institute closes the course, only finished months count.</li>
+        <li class="card"><b>Leaving returns the rest</b>The current month counts as taught. Every later month goes back to the parent at once. A parent never needs the institute's permission to leave, so no family is stuck waiting on a centre that has shut.</li>
       </ol>
+      <p class="fine">What FeeBack guarantees: you never pay for a month that has not started. It does not judge how well a month was taught. If the teaching is not working, leaving is the remedy, and it costs only the current month.</p>
     </section>
 
     <section class="wrap band why">
@@ -140,7 +141,7 @@ export function renderHome(root: HTMLElement) {
         <li class="card accent"><b>FeeBack contract</b><span>Pays the institute monthly, refunds the rest</span></li>
         <li class="card"><b>Off-ramp</b><span>Refund goes back to the parent's bank as rupees</span></li>
       </ol>
-      <p class="fine">Network fees could be paid by FeeBack so families hold no XLM (not built in this demo). A real launch also needs a licensed on-ramp partner in India and a legal review.</p>
+      <p class="fine">Network fees could be paid by FeeBack so families hold no XLM (not built in this demo). A real launch also needs a licensed rupee on-ramp and off-ramp partner and a legal review under Indian payment and crypto rules.</p>
     </section>
 
     <section class="wrap band">
