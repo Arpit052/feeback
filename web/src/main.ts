@@ -1,7 +1,4 @@
-import "@fontsource/young-serif/400.css";
-import "@fontsource/courier-prime/400.css";
-import "@fontsource/courier-prime/700.css";
-import "@fontsource-variable/public-sans/wght.css";
+import "@fontsource-variable/manrope/wght.css";
 import "./style.css";
 import { renderHome } from "./views/home.ts";
 import { renderInstitute } from "./views/institute.ts";

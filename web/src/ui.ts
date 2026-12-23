@@ -13,7 +13,7 @@ export function topbar(active: "home" | "institute" | "parent", wallet?: { label
       </span>`
     : "";
   return `<header class="bar">
-    <a class="mark" href="#/">FeeBack</a>
+    <a class="mark" href="#/"><span class="mark-dot" aria-hidden="true"></span>FeeBack</a>
     <nav>${link("#/institute", "For institutes", active === "institute")}${link("#/parent", "For parents", active === "parent")}</nav>
     ${chip}
   </header>`;
