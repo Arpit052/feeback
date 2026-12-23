@@ -70,22 +70,46 @@ async function build(source: string, op: xdr.Operation) {
     .build();
 }
 
+/** Why the network turned a transaction down before it reached a ledger, e.g. "txBadSeq". */
+function rejection(sent: rpc.Api.SendTransactionResponse): string {
+  try {
+    return sent.errorResult?.result.type ?? sent.status;
+  } catch {
+    return sent.status;
+  }
+}
+
+/**
+ * Simulates, signs and sends one contract call, then waits for it to land.
+ * A testnet node can lag a ledger behind and hand out an old sequence number when a wallet
+ * sends twice in a row. Such a transaction never ran, so it is safe to rebuild and resend.
+ */
 async function send(kp: Keypair, op: xdr.Operation) {
-  const raw = await build(kp.publicKey(), op);
-  const sim = await server.simulateTransaction(raw);
-  if (rpc.Api.isSimulationError(sim)) throw explain(sim.error);
-  if (rpc.Api.isSimulationSuccess(sim) && BigInt(sim.minResourceFee) > 100n * XLM) {
-    throw new ChainError(`The network asked for an unusually high fee (${sim.minResourceFee} stroops).`);
+  for (let attempt = 1; ; attempt++) {
+    const raw = await build(kp.publicKey(), op);
+    const sim = await server.simulateTransaction(raw);
+    if (rpc.Api.isSimulationError(sim)) throw explain(sim.error);
+    if (rpc.Api.isSimulationSuccess(sim) && BigInt(sim.minResourceFee) > 100n * XLM) {
+      throw new ChainError(`The network asked for an unusually high fee (${sim.minResourceFee} stroops).`);
+    }
+    const tx = rpc.assembleTransaction(raw, sim).build();
+    tx.sign(kp);
+    const sent = await server.sendTransaction(tx);
+    if (sent.status !== "PENDING") {
+      const reason = rejection(sent);
+      const retry = sent.status === "TRY_AGAIN_LATER" || /badseq/i.test(reason);
+      if (retry && attempt < 4) {
+        await sleep(3000 * attempt);
+        continue;
+      }
+      throw new ChainError(`The network did not accept the transaction (${reason}). Try again in a moment.`);
+    }
+    const done = await server.pollTransaction(sent.hash, { attempts: 30 });
+    if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+      throw new ChainError(`The transaction did not go through (${done.status}).`);
+    }
+    return { hash: sent.hash, value: done.returnValue };
   }
-  const tx = rpc.assembleTransaction(raw, sim).build();
-  tx.sign(kp);
-  const sent = await server.sendTransaction(tx);
-  if (sent.status !== "PENDING") throw new ChainError(`The network did not accept the transaction (${sent.status}).`);
-  const done = await server.pollTransaction(sent.hash, { attempts: 30 });
-  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new ChainError(`The transaction did not go through (${done.status}).`);
-  }
-  return { hash: sent.hash, value: done.returnValue };
 }
 
 const call = (id: string, fn: string, ...args: xdr.ScVal[]) => new Contract(id).call(fn, ...args);
