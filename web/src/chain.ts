@@ -4,6 +4,16 @@ import {
   nativeToScVal, rpc, scValToNative, xdr,
 } from "@stellar/stellar-sdk";
 
+/**
+ * Anything that can sign for an account: a test wallet kept in the browser (a Keypair),
+ * or an external wallet such as Freighter that signs the transaction XDR itself.
+ */
+export type Signer = Keypair | ExternalSigner;
+export interface ExternalSigner {
+  publicKey(): string;
+  signXdr(xdr: string): Promise<string>;
+}
+
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const server = new rpc.Server(RPC_URL);
 const passphrase = Networks.TESTNET;
@@ -42,7 +52,7 @@ export class ChainError extends Error {
   }
 }
 
-function explain(raw: string): ChainError {
+export function explain(raw: string): ChainError {
   const m = raw.match(/Error\(Contract, #(\d+)\)/);
   if (m) return new ChainError(CONTRACT_ERRORS[Number(m[1])] ?? raw, Number(m[1]));
   if (/underfunded|balance/i.test(raw)) return new ChainError("This wallet does not have enough test XLM.");
@@ -84,7 +94,7 @@ function rejection(sent: rpc.Api.SendTransactionResponse): string {
  * A testnet node can lag a ledger behind and hand out an old sequence number when a wallet
  * sends twice in a row. Such a transaction never ran, so it is safe to rebuild and resend.
  */
-async function send(kp: Keypair, op: xdr.Operation) {
+async function send(kp: Signer, op: xdr.Operation) {
   for (let attempt = 1; ; attempt++) {
     const raw = await build(kp.publicKey(), op);
     const sim = await server.simulateTransaction(raw);
@@ -92,8 +102,9 @@ async function send(kp: Keypair, op: xdr.Operation) {
     if (rpc.Api.isSimulationSuccess(sim) && BigInt(sim.minResourceFee) > 100n * XLM) {
       throw new ChainError(`The network asked for an unusually high fee (${sim.minResourceFee} stroops).`);
     }
-    const tx = rpc.assembleTransaction(raw, sim).build();
-    tx.sign(kp);
+    let tx = rpc.assembleTransaction(raw, sim).build();
+    if (kp instanceof Keypair) tx.sign(kp);
+    else tx = TransactionBuilder.fromXDR(await kp.signXdr(tx.toXDR()), passphrase) as typeof tx;
     const sent = await server.sendTransaction(tx);
     if (sent.status !== "PENDING") {
       const reason = rejection(sent);
@@ -113,11 +124,11 @@ async function send(kp: Keypair, op: xdr.Operation) {
 }
 
 const call = (id: string, fn: string, ...args: xdr.ScVal[]) => new Contract(id).call(fn, ...args);
-const addr = (kp: Keypair) => new Address(kp.publicKey()).toScVal();
+const addr = (kp: Signer) => new Address(kp.publicKey()).toScVal();
 const u32 = (n: number) => nativeToScVal(n, { type: "u32" });
 
 export async function createCourse(
-  id: string, institute: Keypair, name: string, monthlyFee: bigint, months: number, period: bigint,
+  id: string, institute: Signer, name: string, monthlyFee: bigint, months: number, period: bigint,
 ) {
   const r = await send(institute, call(id, "create_course", addr(institute), nativeToScVal(name, { type: "string" }),
     new Address(TOKEN_ID).toScVal(), nativeToScVal(monthlyFee, { type: "i128" }), u32(months),
@@ -125,14 +136,14 @@ export async function createCourse(
   return { hash: r.hash, courseId: scValToNative(r.value!) as number };
 }
 
-export async function enroll(id: string, parent: Keypair, course: number) {
+export async function enroll(id: string, parent: Signer, course: number) {
   const r = await send(parent, call(id, "enroll", addr(parent), u32(course)));
   return { hash: r.hash, enrollmentId: scValToNative(r.value!) as number };
 }
 
-export const release = (id: string, kp: Keypair, enrollment: number) => send(kp, call(id, "release", u32(enrollment)));
-export const leave = (id: string, kp: Keypair, enrollment: number) => send(kp, call(id, "leave", u32(enrollment)));
-export const closeCourse = (id: string, institute: Keypair, course: number) =>
+export const release = (id: string, kp: Signer, enrollment: number) => send(kp, call(id, "release", u32(enrollment)));
+export const leave = (id: string, kp: Signer, enrollment: number) => send(kp, call(id, "leave", u32(enrollment)));
+export const closeCourse = (id: string, institute: Signer, course: number) =>
   send(institute, call(id, "close_course", u32(course)));
 
 /** Reads go through simulation, which needs any funded account as the source. */

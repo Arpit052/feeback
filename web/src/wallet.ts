@@ -1,6 +1,7 @@
 // Test wallets kept in this browser, one per role, so a judge can play both sides.
 import { Keypair } from "@stellar/stellar-sdk";
 import * as chain from "./chain.ts";
+import type { Signer } from "./chain.ts";
 
 export type Role = "institute" | "parent";
 const KEY = (role: Role) => `feeback.wallet.${role}`;
@@ -20,8 +21,36 @@ export function existing(role: Role): Keypair | null {
   return cache[role] ?? (cache[role] = load(role) ?? undefined) ?? null;
 }
 
-/** Returns this browser's wallet for the role, creating and funding it on first use. */
-export async function wallet(role: Role): Promise<Keypair> {
+export type Kind = "test" | "freighter";
+const KIND = (role: Role) => `feeback.kind.${role}`;
+
+/** Which wallet this browser uses for the role: the built-in test wallet unless Freighter was chosen. */
+export function kind(role: Role): Kind {
+  try {
+    return localStorage.getItem(KIND(role)) === "freighter" ? "freighter" : "test";
+  } catch {
+    return "test";
+  }
+}
+
+export function setKind(role: Role, k: Kind) {
+  try {
+    localStorage.setItem(KIND(role), k);
+  } catch {
+    // Private browsing: the choice lasts until the tab closes.
+  }
+}
+
+/** Returns the wallet for the role: Freighter if chosen, otherwise this browser's test wallet. */
+export async function wallet(role: Role): Promise<Signer> {
+  if (kind(role) === "freighter") {
+    const { connectFreighter } = await import("./freighter.ts");
+    return connectFreighter();
+  }
+  return testWallet(role);
+}
+
+async function testWallet(role: Role): Promise<Keypair> {
   const kp = existing(role);
   if (kp && (await chain.accountExists(kp.publicKey()))) return kp;
   const fresh = kp ?? Keypair.random();

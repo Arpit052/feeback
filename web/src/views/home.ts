@@ -6,9 +6,39 @@ import { short } from "../util.ts";
 
 const CONTRACT = (deployment as { contractId?: string }).contractId ?? "";
 
-/** The 12-month strip in the hero: 4 counted, 8 returned. */
-const strip = Array.from({ length: 12 }, (_, i) =>
-  `<span class="seg ${i < 4 ? "used" : "back"}" title="Month ${i + 1}: ${i < 4 ? "paid to the institute" : "returned"}"></span>`).join("");
+const MONTHS = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
+const FULL = ["April", "May", "June", "July", "August", "September", "October", "November", "December", "January", "February", "March"];
+const FEE = 8000;
+const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+
+const LEFT_IN = 3; // July
+
+/** The hero example: a student who leaves in July, shown on the April to March academic year. */
+function timeline(): string {
+  const taught = LEFT_IN + 1;
+  const dots = MONTHS.map((m, i) => {
+    const state = i < LEFT_IN ? "paid" : i === LEFT_IN ? "left" : "back";
+    return `<li class="tl-m ${state}"><span class="tl-dot"></span><b>${m}</b></li>`;
+  }).join("");
+  const at = (LEFT_IN / (MONTHS.length - 1)) * 100;
+  return `<figcaption>
+      <span class="who"><b>Riya</b>, ${rupees(FEE)} a month</span>
+      <span class="tag">Left in ${FULL[LEFT_IN]}</span>
+    </figcaption>
+    <div class="tl-sum">
+      <div><small>Paid to institute</small><b>${rupees(taught * FEE)}</b></div>
+      <div class="r"><small>Back to parents</small><b class="green">${rupees((12 - taught) * FEE)}</b></div>
+    </div>
+    <div class="tl" style="--at:${at}%">
+      <span class="tl-flag">Riya leaves in ${FULL[LEFT_IN]}</span>
+      <ol aria-label="Academic year, April 2026 to March 2027">${dots}</ol>
+    </div>
+    <div class="tl-boxes">
+      <div class="tl-box"><b>Apr – ${MONTHS[LEFT_IN]}</b><span>${taught} months taught. ${FULL[LEFT_IN]} counts as taught.</span></div>
+      <div class="tl-box back"><b>${MONTHS[LEFT_IN + 1]} – Mar</b><span>${12 - taught} months never taught. ${rupees(FEE)} each comes back the moment she leaves.</span></div>
+    </div>
+    <p class="tl-year">Academic year April 2026 to March 2027</p>`;
+}
 
 const coins = `<div class="coins" aria-hidden="true">
   <span class="coin c1"><span class="face">${logo()}</span></span>
@@ -34,16 +64,7 @@ export function renderHome(root: HTMLElement) {
       </div>
 
       <div class="hero-cards">
-        <figure class="card meter-card" aria-label="Example: a student who leaves in month 4">
-          <figcaption>
-            <span class="who"><b>Riya</b>, 12-month batch</span>
-            <span class="tag">Left in month 4</span>
-          </figcaption>
-          <p class="big">₹64,000</p>
-          <p class="sub">came back to her parents in the same transaction</p>
-          <div class="strip" role="img" aria-label="4 months paid to the institute, 8 months returned">${strip}</div>
-          <div class="legend"><span><i class="seg used"></i>Paid to institute, ₹32,000</span><span><i class="seg back"></i>Returned, ₹64,000</span></div>
-        </figure>
+        <figure class="card cal-card" aria-label="Example: a student who leaves in July">${timeline()}</figure>
         <dl class="card facts-card">
           <div><dt>Refund under the 2024 coaching guidelines</dt><dd>within 10 days</dd></div>
           <div><dt>Refund on FeeBack</dt><dd>1 transaction</dd></div>
@@ -57,7 +78,7 @@ export function renderHome(root: HTMLElement) {
     <section class="wrap band how">
       <div class="band-head">
         <h2>How the fee moves</h2>
-        <p>Three rules, written into the contract. Nobody can change them for one family.</p>
+        <p>These rules are in the contract code. The institute cannot change them after a parent pays.</p>
       </div>
       <ol class="steps">
         <li class="card"><b>The parent pays into FeeBack</b>The whole fee waits in a contract on Stellar. Nobody can take it out by hand, not the institute and not FeeBack.</li>
@@ -68,28 +89,49 @@ export function renderHome(root: HTMLElement) {
 
     <section class="wrap band why">
       <div class="band-head">
-        <h2>Why the fee should be able to leave with the student</h2>
+        <h2>Why we built it</h2>
         <p>It happens in every kind of coaching: entrance exams, UPSC and SSC, bank exams, CA, school tuition.</p>
       </div>
       <div class="cols">
         <article class="card">
           <h3>The wrong place costs a year</h3>
-          <p>A student who realises the batch, the teacher or the subject is not right for them often stays to the end, because the whole fee is already gone. FeeBack makes leaving a decision about the student, not about the money.</p>
+          <p>A student who realises the batch, the teacher or the subject is not right for them often stays to the end, because the whole fee is already gone.</p>
         </article>
         <article class="card">
           <h3>Centres can shut overnight</h3>
-          <p>In January 2025 several centres of a large coaching chain closed while families had paid lakhs in advance. With FeeBack an institute never holds fees for months it has not taught.</p>
+          <p>In January 2025 several centres of a large coaching chain shut while families had paid ₹1 to 5 lakh in advance. Refunds were promised for June 2026, almost a year and a half later. With FeeBack an institute never holds fees for months it has not taught.</p>
         </article>
         <article class="card">
-          <h3>The rule exists. The refund often doesn't.</h3>
-          <p>The 2024 guidelines already require a pro-rata refund within 10 days. Families still chase it through helplines and consumer courts. FeeBack follows the rule without being asked.</p>
+          <h3>A refund rule already exists</h3>
+          <p>The 2024 guidelines already require a pro-rata refund within 10 days. Coaching complaints to the National Consumer Helpline still tripled, from 5,351 in 2022–23 to 16,276 in 2023–24. On FeeBack the refund is part of the same transaction as leaving.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="wrap band inst">
+      <div class="band-head">
+        <h2>What the institute gets</h2>
+        <p>FeeBack only works if institutes list their courses on it. This is why they would.</p>
+      </div>
+      <div class="cols">
+        <article class="card">
+          <h3>An easier yes from parents</h3>
+          <p>Asking for a full year upfront is the hardest part of admission. When the parent knows the untaught months can come back, paying upfront stops being a gamble.</p>
+        </article>
+        <article class="card">
+          <h3>Paid on time, every month</h3>
+          <p>The whole fee is already in the contract on day one. Each month's share can be collected as soon as the month ends, with no instalments to chase.</p>
+        </article>
+        <article class="card">
+          <h3>The refund rule, handled</h3>
+          <p>The 2024 guidelines ask for pro-rata refunds within 10 days, and the Delhi State Consumer Commission has said advance fees can only be used for the period being taught. FeeBack does both by design.</p>
         </article>
       </div>
     </section>
 
     <section class="wrap band real">
       <div class="band-head">
-        <h2>Parents pay in rupees. The contract does the rest.</h2>
+        <h2>How it would work with real money</h2>
         <p>This demo uses free test XLM. In a real launch a parent pays by UPI and never sees crypto.</p>
       </div>
       <ol class="flow" aria-label="How money would move in a real launch">
@@ -98,7 +140,7 @@ export function renderHome(root: HTMLElement) {
         <li class="card accent"><b>FeeBack contract</b><span>Pays the institute monthly, refunds the rest</span></li>
         <li class="card"><b>Off-ramp</b><span>Refund goes back to the parent's bank as rupees</span></li>
       </ol>
-      <p class="fine">FeeBack can cover the network fees, so families would need no XLM. A real launch still needs a licensed on-ramp partner in India and a legal review.</p>
+      <p class="fine">Network fees could be paid by FeeBack so families hold no XLM (not built in this demo). A real launch also needs a licensed on-ramp partner in India and a legal review.</p>
     </section>
 
     <section class="wrap band">
@@ -112,4 +154,5 @@ export function renderHome(root: HTMLElement) {
     </section>
     ${footer()}
   </main>`;
+
 }

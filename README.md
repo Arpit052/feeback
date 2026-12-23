@@ -1,51 +1,126 @@
 # FeeBack
 
-**If your child leaves coaching, the fees come back.**
+**Coaching fees that come back when a student leaves.** A Soroban contract on Stellar holds the fee, pays the institute one month at a time, and returns every month not taught in the same transaction the student leaves.
 
-In India, parents often pay a full year of coaching fees, commonly ₹1–2 lakh, upfront. When a student has to stop midway, many institutes refuse to refund anything. The Ministry of Education's 2024 guidelines for coaching centres say the unused months must be refunded pro-rata within 10 days, but families still end up chasing refunds through consumer helplines and courts.
+[![tests and testnet](https://github.com/Arpit052/feeback/actions/workflows/testnet.yml/badge.svg)](https://github.com/Arpit052/feeback/actions/workflows/testnet.yml)
+[![daily testnet check](https://github.com/Arpit052/feeback/actions/workflows/keep-alive.yml/badge.svg)](https://github.com/Arpit052/feeback/actions/workflows/keep-alive.yml)
 
-FeeBack is a Soroban contract on Stellar that makes the refund automatic.
+- **Live app:** https://feeback-4cyu.onrender.com
+- **Contract on testnet:** [`CARRRFMSYSTJZYAFFFPYTVAKI4OJBQWJJ2PVG6SQDJGGMEZJU34ZBRTR`](https://stellar.expert/explorer/testnet/contract/CARRRFMSYSTJZYAFFFPYTVAKI4OJBQWJJ2PVG6SQDJGGMEZJU34ZBRTR)
+- **Transaction proof:** [PROOF.md](PROOF.md), rewritten by CI on every push
+
+## The problem
+
+In India, families pay for a year or more of coaching upfront, for entrance exams, UPSC and SSC, bank exams, CA or school tuition. Many take loans or spend savings to do it. Once the fee is paid, a student in the wrong batch, stream or teacher usually stays anyway, because leaving means losing the money.
+
+The rule to protect them already exists. The Ministry of Education's [2024 guidelines for coaching centres](https://education.gov.in/sites/upload_files/mhrd/files/document-reports/Guideliens_Coaching_Centres_en.pdf) say a student who leaves midway must get a pro-rata refund within 10 days. In practice families still have to fight for it:
+
+- Coaching complaints to the National Consumer Helpline went from 5,351 in 2022–23 to 16,276 in 2023–24 ([Careers360, citing the Department of Consumer Affairs](https://news.careers360.com/over-656-upsc-ias-iit-jee-neet-ca-mba-cat-entrance-exams-aspirants-refunded-rs-1-crore-coaching-institutes-consumers-affairs)). By February 2025, government intervention had recovered ₹1.56 crore for more than 600 students ([PIB, Oct 2025](https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/oct/doc20251016668201.pdf)).
+- In January 2025 several FIITJEE centres shut while families had paid ₹1 to 5 lakh in advance ([Careers360](https://news.careers360.com/fiitjee-closed-paid-iit-jee-main-advanced-coaching-fees-life-insurance-loan-savings-parents-action-entrance-exam-course-teachers)). Refunds were promised for June 2026 ([ThePrint](https://theprint.in/india/fiitjee-refund-fee-closure/2862329/)).
+- The Delhi State Consumer Commission has held that advance fees may only be used for the period being taught ([india.com](https://www.india.com/education-3/many-fiitjee-coaching-centres-shut-across-delhi-up-bihar-mp-as-teachers-students-and-parents-7564516/)).
+
+The money sits with the institute, so the refund depends on the institute. FeeBack changes who holds it.
+
+## What FeeBack does
+
+1. **The institute lists a course:** a monthly fee and a number of months.
+2. **The parent pays the whole fee into the contract,** not to the institute. Nobody can move it by hand, not the institute and not FeeBack.
+3. **The institute collects each month's fee once that month is taught.** Never in advance. Anyone can trigger the payout, so it never depends on one party being online.
+4. **If the student leaves,** the current month counts as taught and every later month goes back to the parent in the same transaction.
+5. **If the institute closes the course,** it keeps only the months it finished, and any family can be refunded without the institute's signature.
+
+Example: ₹8,000 a month for 12 months, student leaves in July. The institute has ₹32,000 for April to July, and ₹64,000 goes back to the family at once.
+
+## Try it in two minutes
+
+1. Open the [live app](https://feeback-4cyu.onrender.com) and go to **For institutes**. List a course with 1-minute months.
+2. Press **Open as a parent** and pay the course fee.
+3. Watch the months pass, press **Collect fees due** as the institute, then **Leave the course** as the parent.
+
+Each browser gets two test wallets, one per role, funded with free testnet XLM, so one person can play both sides. To use your own account instead, press **Use Freighter** in the top bar (Freighter set to Testnet). Every step links to Stellar Explorer.
+
+## Who uses it and why
+
+| | Why they would use it |
+|---|---|
+| **Parents** | Paying upfront stops being a gamble. Leaving is a decision about the student, and the refund needs nobody's approval. |
+| **Institutes** | Parents say yes to a full-year fee more easily. Each month's fee is collectable the moment the month ends. The refund rule is followed without paperwork. |
+
+**Business model (proposal):** a small fee per enrolment, paid by the institute.
+
+**Path to real money:** the parent pays by UPI, a licensed on-ramp turns rupees into a stablecoin such as USDC on Stellar, the contract runs exactly as on testnet, and refunds go back to the parent's bank through an off-ramp. The contract already takes any Stellar token, so moving from test XLM to USDC is a configuration change, not a rewrite. A launch still needs a licensed partner in India and a legal review.
+
+**Why Stellar:** fees are a fraction of a cent, so monthly payouts of small amounts make sense; ledgers close in about 5 seconds, so a refund lands while the parent is still on the page; and USDC and local on- and off-ramps already exist on the network.
 
 ## How it works
 
-1. The institute lists a course: monthly fee and number of months.
-2. The parent pays the full fee into the contract, not to the institute.
-3. The institute is paid one month at a time, only for months already taught. Anyone can trigger this payout.
-4. If the student leaves, the institute keeps the months used, including the current month, and the rest goes back to the parent in the same transaction.
-5. If the institute closes the course, it keeps only the months it finished, and any family can be refunded the rest without the institute's signature.
+```mermaid
+sequenceDiagram
+    participant P as Parent
+    participant C as FeeBack contract
+    participant I as Institute
+    I->>C: create_course(fee, months, month length)
+    P->>C: enroll(course), pays fee × months
+    Note over C: holds the whole fee
+    loop after each month
+        I->>C: release(enrollment)
+        C->>I: fees for months taught
+    end
+    P->>C: leave(enrollment)
+    C->>I: the current month
+    C->>P: every month not taught
+```
 
-## What it does not do
+### Contract interface
 
-- Parents in India pay in rupees, not crypto. A real version needs an on-ramp so a parent can pay by UPI with a stablecoin underneath. This demo uses test XLM.
-- It does not judge teaching quality. A family that is unhappy with the classes still has to leave to get the unused months back.
-- Storage lives for the network's default time. A real deployment would extend it, for example with `stellar contract extend`, for courses longer than that.
-- Testnet only. It is not legal advice and has not been audited.
+| Function | Who signs | What it does |
+|---|---|---|
+| `create_course(institute, name, token, monthly_fee, months, period)` | institute | Lists a course. Name 1–60 characters, 1–60 months, rejects fees that would overflow. |
+| `enroll(parent, course)` | parent | Moves `monthly_fee × months` into the contract. |
+| `release(enrollment)` | anyone | Pays the institute for months finished and not yet paid. |
+| `leave(enrollment)` | parent, or anyone once the course is closed | Pays the current month, refunds the rest, ends the enrollment. |
+| `close_course(course)` | institute | Stops new enrollments and freezes the months owed. |
+| `quote`, `course`, `enrollment`, `course_enrollments` | nobody | Reads. |
 
-## Try it
+Events: `Enrolled`, `Released`, `Refunded`, `Closed`. Errors are typed (`BadCourse`, `NoCourse`, `NoEnrollment`, `CourseClosed`, `AlreadyLeft`, `NothingDue`) and the app shows each one as a plain sentence.
 
-Live app: https://feeback-4cyu.onrender.com
+## Tests and checks
 
-1. Open **For institutes** and list a course with 1-minute months.
-2. Press **Open as a parent**, then pay the course fee into FeeBack.
-3. Watch the passbook fill month by month, collect the fees due as the institute, and press **Leave the course** as the parent.
-
-Each browser gets two test wallets, one per role, funded with free testnet XLM. Every step is a real transaction on Stellar testnet with a link to Stellar Explorer.
+- **15 contract tests** ([test.rs](contracts/feeback/src/test.rs)). They cover leaving in every month 0–13, with and without collecting first, and check that institute + refund always equals what the parent paid. They also cover signatures for each call, a parent trying to close a course, refunds after closing without signatures, payouts stopping at the close date, two courses staying separate, a parent without enough money, overflow, and events.
+- **7 web tests** ([util.test.ts](web/test/util.test.ts)). They check that the numbers shown on screen follow the same rules as the contract, and that errors and amounts are formatted correctly.
+- **On every push** ([testnet.yml](.github/workflows/testnet.yml)): `cargo fmt`, `clippy -D warnings`, contract tests and web tests run. The contract is redeployed only if its code changed. Then the full story runs on testnet with fresh accounts, [PROOF.md](PROOF.md) is updated, and the site build is checked.
+- **Every day** ([keep-alive.yml](.github/workflows/keep-alive.yml)): the contract's storage lifetime on testnet is extended, and the full story runs again, so the live app keeps working after submission.
 
 ## Run it yourself
 
 ```bash
 cargo test                                   # contract tests
-stellar contract build                       # needs stellar-cli v30+
+stellar contract build                       # needs a recent stellar-cli
 stellar keys generate me --network testnet --fund
 stellar contract upload --wasm target/wasm32v1-none/release/feeback.wasm --source me --network testnet
 stellar contract deploy --wasm-hash <hash> --source me --network testnet
 # put the hash and contract ID in web/src/deployment.json, then:
-cd web && npm ci && npm run dev
+cd web && npm ci
+npm test                                     # web tests
+npm run dev                                  # the app
+npm run demo                                 # the full story on testnet, writes PROOF.md
 ```
-
-Every push to `main` runs the tests, deploys the contract when its code changed, runs a scripted demo on testnet and writes the transaction hashes to `PROOF.md`.
 
 ## Layout
 
-- `contracts/feeback` the Soroban contract and its tests
-- `web` the app: institute and parent screens, and the testnet demo script
+- `contracts/feeback/src/lib.rs`: the contract
+- `contracts/feeback/src/test.rs`: contract tests
+- `web/src/chain.ts`: every call to Stellar, shared by the app and the demo script
+- `web/src/views/`: home, institute and parent screens
+- `web/src/freighter.ts`, `web/src/wallet.ts`: Freighter and the browser test wallets
+- `web/scripts/demo.ts`: the scripted testnet story behind PROOF.md
+
+## Limits
+
+- It does not judge teaching quality. An unhappy family still has to leave to get the unused months back.
+- Testnet only, with test XLM. Not audited and not legal advice.
+- Course data uses the network's default storage lifetime. The daily job extends the contract itself; a real deployment would also extend long courses.
+
+## License
+
+MIT

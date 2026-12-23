@@ -157,3 +157,125 @@ fn only_the_parent_can_leave_an_open_course() {
     t.env.set_auths(&[]);
     t.c.leave(&e);
 }
+
+#[test]
+fn money_always_adds_up_whatever_month_the_student_leaves() {
+    for month in 0..=13u64 {
+        for collect_first in [false, true] {
+            let t = setup();
+            let e = t.c.enroll(&t.parent, &t.course);
+            t.wait(month * MONTH + 1);
+            if collect_first && month > 0 {
+                t.c.release(&e);
+            }
+            let refund = t.c.leave(&e);
+            let used = (month as i128 + 1).min(12);
+            assert_eq!(t.token.balance(&t.institute), used * FEE, "month {month}");
+            assert_eq!(refund, (12 - used) * FEE, "month {month}");
+            assert_eq!(t.token.balance(&t.parent), START - used * FEE);
+            assert_eq!(t.held(), 0);
+        }
+    }
+}
+
+#[test]
+fn each_call_asks_for_the_right_signature() {
+    let t = setup();
+    let e = t.c.enroll(&t.parent, &t.course);
+    assert_eq!(t.env.auths()[0].0, t.parent);
+    t.wait(2 * MONTH);
+    t.c.release(&e);
+    assert!(t.env.auths().is_empty(), "collecting needs no signature");
+    t.c.leave(&e);
+    assert_eq!(t.env.auths()[0].0, t.parent);
+    t.c.close_course(&t.course);
+    assert_eq!(t.env.auths()[0].0, t.institute);
+}
+
+#[test]
+#[should_panic]
+fn a_parent_cannot_close_the_course() {
+    let t = setup();
+    t.c.enroll(&t.parent, &t.course);
+    t.env.set_auths(&[]);
+    t.c.close_course(&t.course);
+}
+
+#[test]
+fn after_closing_anyone_can_refund_a_family_without_signatures() {
+    let t = setup();
+    let e = t.c.enroll(&t.parent, &t.course);
+    t.wait(MONTH + 1);
+    t.c.close_course(&t.course);
+    t.env.set_auths(&[]);
+    assert_eq!(t.c.leave(&e), 1_100);
+    assert_eq!(t.token.balance(&t.parent), START - FEE);
+}
+
+#[test]
+fn a_closed_course_stops_paying_the_institute() {
+    let t = setup();
+    let e = t.c.enroll(&t.parent, &t.course);
+    t.wait(2 * MONTH + 1);
+    t.c.close_course(&t.course);
+    assert_eq!(
+        t.c.try_close_course(&t.course),
+        Err(Ok(Error::CourseClosed))
+    );
+    t.wait(20 * MONTH);
+    assert_eq!(t.c.release(&e), 200);
+    assert_eq!(t.c.try_release(&e), Err(Ok(Error::NothingDue)));
+    assert_eq!(t.c.quote(&e).refund, 1_000);
+}
+
+#[test]
+fn courses_do_not_affect_each_other() {
+    let t = setup();
+    let other = t.c.create_course(
+        &t.institute,
+        &String::from_str(&t.env, "UPSC foundation"),
+        &t.token.address,
+        &50,
+        &6,
+        &MONTH,
+    );
+    let a = t.c.enroll(&t.parent, &t.course);
+    let b = t.c.enroll(&t.parent, &other);
+    assert_eq!(t.held(), 1_200 + 300);
+    t.c.close_course(&t.course);
+    assert_eq!(t.c.course(&other).closed_at, None);
+    assert_eq!(t.c.leave(&a), 1_200);
+    assert_eq!(t.c.quote(&b).refund, 250);
+    assert_eq!(t.c.course_enrollments(&other), Vec::from_array(&t.env, [b]));
+}
+
+#[test]
+fn a_parent_without_enough_money_cannot_enroll() {
+    let t = setup();
+    let poor = Address::generate(&t.env);
+    StellarAssetClient::new(&t.env, &t.token.address).mint(&poor, &(12 * FEE - 1));
+    assert!(t.c.try_enroll(&poor, &t.course).is_err());
+    assert_eq!(t.held(), 0);
+    assert!(t.c.course_enrollments(&t.course).is_empty());
+}
+
+#[test]
+fn a_fee_that_would_overflow_is_rejected() {
+    let t = setup();
+    let n = String::from_str(&t.env, "Overflow");
+    assert_eq!(
+        t.c.try_create_course(&t.institute, &n, &t.token.address, &i128::MAX, &2, &MONTH),
+        Err(Ok(Error::BadCourse))
+    );
+}
+
+#[test]
+fn leaving_publishes_an_event() {
+    use soroban_sdk::testutils::Events as _;
+    let t = setup();
+    let e = t.c.enroll(&t.parent, &t.course);
+    t.wait(MONTH + 1);
+    t.c.leave(&e);
+    let ours = t.env.events().all().filter_by_contract(&t.c.address);
+    assert_eq!(ours.events().len(), 1);
+}

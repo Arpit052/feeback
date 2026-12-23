@@ -1,24 +1,25 @@
 {
   "name": "feeback-web",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "FeeBack web app: institute and parent screens on Stellar testnet",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "demo": "node --experimental-strip-types scripts/demo.ts"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Arpit052",
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.2",
+    "@stellar/freighter-api": "^6.0.2",
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
-  }
+  },
+  "private": true
 }

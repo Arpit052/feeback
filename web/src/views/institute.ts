@@ -1,9 +1,9 @@
-import type { Keypair } from "@stellar/stellar-sdk";
 import * as chain from "../chain.ts";
+import type { Signer } from "../chain.ts";
 import deployment from "../deployment.json";
 import { act, footer, status, topbar, txLink } from "../ui.ts";
 import { esc, monthLength, short, standing, when, xlm } from "../util.ts";
-import { myCourses, rememberCourse, wallet } from "../wallet.ts";
+import { myCourses, rememberCourse, kind, setKind, wallet } from "../wallet.ts";
 
 const CONTRACT = (deployment as { contractId?: string }).contractId ?? "";
 
@@ -14,8 +14,13 @@ const PERIODS: [string, number][] = [
 ];
 
 export function renderInstitute(root: HTMLElement, courseId: number | null) {
-  root.innerHTML = `<div class="cover slim">${topbar("institute", { label: "Institute test wallet" })}</div>
-    <main class="page"><div class="wrap" id="body"><p class="status busy"><span class="spin" aria-hidden="true"></span>Setting up your test wallet on Stellar testnet…</p></div>${footer()}</main>`;
+  root.innerHTML = `<div class="cover slim">${topbar("institute", chipFor("institute"))}</div>
+    <main class="page"><div class="wrap" id="body"><p class="status busy"><span class="spin" aria-hidden="true"></span>${kind("institute") === "freighter" ? "Connecting Freighter…" : "Setting up your test wallet on Stellar testnet…"}</p></div>${footer()}</main>`;
+  root.querySelector(".cover")!.addEventListener("click", (ev) => {
+    if (!(ev.target as HTMLElement).closest("[data-switch]")) return;
+    setKind("institute", kind("institute") === "test" ? "freighter" : "test");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
   const body = root.querySelector<HTMLElement>("#body")!;
   if (!CONTRACT) {
     body.innerHTML = `<p class="status error">This site has not been connected to a FeeBack contract yet.</p>`;
@@ -25,7 +30,7 @@ export function renderInstitute(root: HTMLElement, courseId: number | null) {
   let alive = true;
 
   (async () => {
-    let me: Keypair;
+    let me: Signer;
     try {
       me = await wallet("institute");
     } catch (e) {
@@ -35,7 +40,7 @@ export function renderInstitute(root: HTMLElement, courseId: number | null) {
     const refreshChip = async () => {
       const bal = await chain.balance(me.publicKey(), me.publicKey()).catch(() => undefined);
       root.querySelector(".cover")!.innerHTML = topbar("institute", {
-        label: "Institute test wallet", address: me.publicKey(), balance: bal === undefined ? undefined : xlm(bal),
+        ...chipFor("institute"), address: me.publicKey(), balance: bal === undefined ? undefined : xlm(bal),
       });
     };
     await refreshChip();
@@ -54,7 +59,7 @@ export function renderInstitute(root: HTMLElement, courseId: number | null) {
   };
 }
 
-function listView(body: HTMLElement, me: Keypair) {
+function listView(body: HTMLElement, me: Signer) {
   const mine = myCourses(CONTRACT);
   body.innerHTML = `
     <h1 class="title">Your courses</h1>
@@ -125,7 +130,7 @@ function listView(body: HTMLElement, me: Keypair) {
   }
 }
 
-async function courseView(body: HTMLElement, me: Keypair, id: number, refreshChip: () => Promise<void>) {
+async function courseView(body: HTMLElement, me: Signer, id: number, refreshChip: () => Promise<void>) {
   let course: chain.Course;
   try {
     course = await chain.readCourse(CONTRACT, me.publicKey(), id);
@@ -271,4 +276,12 @@ async function courseView(body: HTMLElement, me: Keypair, id: number, refreshChi
     });
   }
   return tick;
+}
+
+/** The wallet chip in the top bar, with a button to switch between the test wallet and Freighter. */
+function chipFor(role: "institute" | "parent") {
+  const label = role === "institute" ? "Institute" : "Parent";
+  return kind(role) === "freighter"
+    ? { label: "Freighter", switchTo: "Use test wallet" }
+    : { label: `${label} test wallet`, switchTo: "Use Freighter" };
 }

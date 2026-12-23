@@ -3,14 +3,15 @@ import { explorerTx, explorerAccount } from "./chain.ts";
 import { logo } from "./logo.ts";
 import { esc, short } from "./util.ts";
 
-export function topbar(active: "home" | "institute" | "parent", wallet?: { label: string; address?: string; balance?: string }) {
+export function topbar(active: "home" | "institute" | "parent", wallet?: { label: string; address?: string; balance?: string; switchTo?: string }) {
   const link = (href: string, text: string, on: boolean) =>
     `<a href="${href}" ${on ? 'aria-current="page"' : ""}>${text}</a>`;
   const chip = wallet
-    ? `<span class="chip" title="A test wallet kept in this browser">
+    ? `<span class="chip">
         <span>${esc(wallet.label)}</span>
         ${wallet.address ? `<a href="${explorerAccount(wallet.address)}" target="_blank" rel="noopener">${short(wallet.address)}</a>` : ""}
         ${wallet.balance ? `<b>${esc(wallet.balance)}</b>` : ""}
+        ${wallet.switchTo ? `<button type="button" class="chip-switch" data-switch>${esc(wallet.switchTo)}</button>` : ""}
       </span>`
     : "";
   return `<header class="bar">
@@ -53,6 +54,6 @@ export async function act<T>(
 }
 
 export const footer = () => `<footer class="foot">
-  <p>FeeBack runs on Stellar testnet with test money. Wallets here are test wallets kept in this browser. Nothing on this site is real money or legal advice.</p>
+  <p>FeeBack runs on Stellar testnet with test money. Wallets are test wallets kept in this browser, or your own Freighter account on testnet. Nothing on this site is real money or legal advice.</p>
   <p><a href="https://github.com/Arpit052/feeback" target="_blank" rel="noopener">Source code and tests</a></p>
 </footer>`;

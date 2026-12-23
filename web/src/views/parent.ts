@@ -1,9 +1,9 @@
-import type { Keypair } from "@stellar/stellar-sdk";
 import * as chain from "../chain.ts";
+import type { Signer } from "../chain.ts";
 import deployment from "../deployment.json";
 import { act, footer, status, topbar, txLink } from "../ui.ts";
 import { countdown, esc, monthLength, short, standing, when, xlm } from "../util.ts";
-import { wallet } from "../wallet.ts";
+import { kind, setKind, wallet } from "../wallet.ts";
 
 const CONTRACT = (deployment as { contractId?: string }).contractId ?? "";
 const leftAtKey = (e: number) => `feeback.leftAt.${CONTRACT}.${e}`;
@@ -12,20 +12,25 @@ const saved = (k: string) => { try { return localStorage.getItem(k); } catch { r
 const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private browsing */ } };
 
 export function renderParent(root: HTMLElement, courseId: number | null) {
-  root.innerHTML = `<div class="cover slim">${topbar("parent", { label: "Parent test wallet" })}</div>
+  root.innerHTML = `<div class="cover slim">${topbar("parent", chipFor("parent"))}</div>
     <main class="page"><div class="wrap" id="body"></div>${footer()}</main>`;
+  root.querySelector(".cover")!.addEventListener("click", (ev) => {
+    if (!(ev.target as HTMLElement).closest("[data-switch]")) return;
+    setKind("parent", kind("parent") === "test" ? "freighter" : "test");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
   const body = root.querySelector<HTMLElement>("#body")!;
   if (courseId === null) return joinView(body);
   if (!CONTRACT) {
     body.innerHTML = `<p class="status error">This site has not been connected to a FeeBack contract yet.</p>`;
     return;
   }
-  body.innerHTML = `<p class="status busy"><span class="spin" aria-hidden="true"></span>Setting up your test wallet on Stellar testnet…</p>`;
+  body.innerHTML = `<p class="status busy"><span class="spin" aria-hidden="true"></span>${kind("parent") === "freighter" ? "Connecting Freighter…" : "Setting up your test wallet on Stellar testnet…"}</p>`;
 
   let alive = true;
   const timers: number[] = [];
   (async () => {
-    let me: Keypair;
+    let me: Signer;
     try {
       me = await wallet("parent");
     } catch (e) {
@@ -35,7 +40,7 @@ export function renderParent(root: HTMLElement, courseId: number | null) {
     const chip = async () => {
       const bal = await chain.balance(me.publicKey(), me.publicKey()).catch(() => undefined);
       root.querySelector(".cover")!.innerHTML = topbar("parent", {
-        label: "Parent test wallet", address: me.publicKey(), balance: bal === undefined ? undefined : xlm(bal),
+        ...chipFor("parent"), address: me.publicKey(), balance: bal === undefined ? undefined : xlm(bal),
       });
     };
     await chip();
@@ -79,7 +84,7 @@ class CourseView {
   /** The leave confirmation stays open across redraws, so a new month never swallows a click. */
   private confirming = false;
 
-  constructor(private body: HTMLElement, private me: Keypair, private id: number, private chip: () => Promise<void>) {}
+  constructor(private body: HTMLElement, private me: Signer, private id: number, private chip: () => Promise<void>) {}
 
   async load() {
     if (this.busy) return;
@@ -248,4 +253,12 @@ class CourseView {
       if (msg && !r) status(out(), "error", msg);
     });
   }
+}
+
+/** The wallet chip in the top bar, with a button to switch between the test wallet and Freighter. */
+function chipFor(role: "institute" | "parent") {
+  const label = role === "institute" ? "Institute" : "Parent";
+  return kind(role) === "freighter"
+    ? { label: "Freighter", switchTo: "Use test wallet" }
+    : { label: `${label} test wallet`, switchTo: "Use Freighter" };
 }

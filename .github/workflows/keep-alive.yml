@@ -1,0 +1,35 @@
+name: daily testnet check
+# Testnet storage expires unless it is extended. This keeps the shared contract
+# and its code alive, then runs the full story again to prove the app still works.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+concurrency: testnet
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install Stellar CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$HOME/stellar" && cd "$HOME/stellar"
+          gh release download -R stellar/stellar-cli --pattern '*x86_64-unknown-linux-gnu.tar.gz'
+          for f in *.tar.gz; do tar xzf "$f"; done
+          echo "$HOME/stellar" >> "$GITHUB_PATH"
+      - name: Extend the contract and its code
+        run: |
+          ID=$(jq -r .contractId web/src/deployment.json)
+          HASH=$(jq -r .wasmHash web/src/deployment.json)
+          stellar keys generate keeper --network testnet --fund
+          stellar contract extend --id "$ID" --ledgers-to-extend 500000 --source keeper --network testnet
+          stellar contract extend --wasm-hash "$HASH" --ledgers-to-extend 500000 --source keeper --network testnet
+      - run: npm ci
+        working-directory: web
+      - name: Run the full story on testnet
+        run: npm run demo
+        working-directory: web
