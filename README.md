@@ -1,6 +1,6 @@
 # FeeBack
 
-**Coaching fees that come back when a student leaves.** A Soroban contract on Stellar holds the fee and pays the institute one month at a time. When a student leaves, the unused months go back in the same transaction, after a short notice the institute set upfront. The rules are fair to both sides, so both sides can say yes.
+**Coaching fees that come back when a student leaves.** A Soroban contract on Stellar holds the fee and pays the institute one month at a time. When a student leaves, the unused months go back in the same transaction, after a short notice the institute set upfront. The rules protect the family and the institute.
 
 [![tests and testnet](https://github.com/Arpit052/feeback/actions/workflows/testnet.yml/badge.svg)](https://github.com/Arpit052/feeback/actions/workflows/testnet.yml)
 [![daily testnet check](https://github.com/Arpit052/feeback/actions/workflows/keep-alive.yml/badge.svg)](https://github.com/Arpit052/feeback/actions/workflows/keep-alive.yml)

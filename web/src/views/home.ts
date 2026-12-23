@@ -125,7 +125,7 @@ export function renderHome(root: HTMLElement) {
           <p>The whole fee is already in the contract on day one. Each month's share can be collected as soon as the month ends, with no instalments to chase.</p>
         </article>
         <article class="card">
-          <h3>Notice, not a cliff</h3>
+          <h3>A notice period you choose</h3>
           <p>A student who leaves after the trial still pays the notice you set, up to 2 months, so a mid-year move to a new centre does not hit you overnight. Parents see the terms before they pay.</p>
         </article>
       </div>
