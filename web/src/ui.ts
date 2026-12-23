@@ -1,5 +1,6 @@
 // Shared pieces of the passbook look: the top bar, status lines and busy buttons.
 import { explorerTx, explorerAccount } from "./chain.ts";
+import { logo } from "./logo.ts";
 import { esc, short } from "./util.ts";
 
 export function topbar(active: "home" | "institute" | "parent", wallet?: { label: string; address?: string; balance?: string }) {
@@ -13,7 +14,7 @@ export function topbar(active: "home" | "institute" | "parent", wallet?: { label
       </span>`
     : "";
   return `<header class="bar">
-    <a class="mark" href="#/"><span class="mark-dot" aria-hidden="true"></span>FeeBack</a>
+    <a class="mark" href="#/">${logo()}FeeBack</a>
     <nav>${link("#/institute", "For institutes", active === "institute")}${link("#/parent", "For parents", active === "parent")}</nav>
     ${chip}
   </header>`;

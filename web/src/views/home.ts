@@ -1,5 +1,6 @@
 import deployment from "../deployment.json";
 import { explorerContract } from "../chain.ts";
+import { logo } from "../logo.ts";
 import { footer, topbar } from "../ui.ts";
 import { short } from "../util.ts";
 
@@ -9,11 +10,10 @@ const CONTRACT = (deployment as { contractId?: string }).contractId ?? "";
 const strip = Array.from({ length: 12 }, (_, i) =>
   `<span class="seg ${i < 4 ? "used" : "back"}" title="Month ${i + 1}: ${i < 4 ? "paid to the institute" : "returned"}"></span>`).join("");
 
-const coinFace = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M78 30A34 34 0 1 1 50 16" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><path d="M42 8l9 8-9 8" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg><b>₹</b>`;
 const coins = `<div class="coins" aria-hidden="true">
-  <span class="coin c1"><span class="face">${coinFace}</span></span>
-  <span class="coin c2"><span class="face">${coinFace}</span></span>
-  <span class="coin c3"><span class="face">${coinFace}</span></span>
+  <span class="coin c1"><span class="face">${logo()}</span></span>
+  <span class="coin c2"><span class="face">${logo()}</span></span>
+  <span class="coin c3"><span class="face">${logo()}</span></span>
 </div>`;
 
 export function renderHome(root: HTMLElement) {
