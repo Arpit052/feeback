@@ -32,6 +32,11 @@ jobs:
         working-directory: web
       - run: npm test
         working-directory: web
+      - name: Browser tests
+        working-directory: web
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test --reporter=line
       - name: Upload the contract to testnet
         run: |
           stellar keys generate deployer --network testnet --fund

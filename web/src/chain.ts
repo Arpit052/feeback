@@ -1,6 +1,7 @@
 // Everything that talks to Stellar testnet. Shared by the web app and scripts/demo.ts.
 import {
-  Address, Asset, BASE_FEE, Contract, Keypair, Networks, TransactionBuilder,
+  Address, Asset, BASE_FEE, Contract, Keypair, Networks, Operation, SorobanDataBuilder, Transaction,
+  TransactionBuilder,
   nativeToScVal, rpc, scValToNative, xdr,
 } from "@stellar/stellar-sdk";
 
@@ -103,9 +104,13 @@ async function send(kp: Signer, op: xdr.Operation) {
     if (rpc.Api.isSimulationSuccess(sim) && BigInt(sim.minResourceFee) > 100n * XLM) {
       throw new ChainError(`The network asked for an unusually high fee (${sim.minResourceFee} stroops).`);
     }
-    let tx = rpc.assembleTransaction(raw, sim).build();
-    if (kp instanceof Keypair) tx.sign(kp);
-    else tx = TransactionBuilder.fromXDR(await kp.signXdr(tx.toXDR()), passphrase) as typeof tx;
+    if (rpc.Api.isSimulationRestore(sim) && attempt < 4) {
+      // Part of the course or enrollment has expired from live storage. Bring it back first,
+      // then simulate the call again.
+      await restore(kp, sim.restorePreamble);
+      continue;
+    }
+    const tx = await sign(kp, rpc.assembleTransaction(raw, sim).build());
     const sent = await server.sendTransaction(tx);
     if (sent.status !== "PENDING") {
       const reason = rejection(sent);
@@ -128,6 +133,31 @@ async function send(kp: Signer, op: xdr.Operation) {
       throw new ChainError(`The transaction did not go through (${done.status}).`);
     }
     return { hash: sent.hash, value: done.returnValue };
+  }
+}
+
+async function sign(kp: Signer, tx: Transaction): Promise<Transaction> {
+  if (kp instanceof Keypair) {
+    tx.sign(kp);
+    return tx;
+  }
+  return TransactionBuilder.fromXDR(await kp.signXdr(tx.toXDR()), passphrase) as Transaction;
+}
+
+/** Restores archived contract data, using the footprint and fee the simulation asked for. */
+async function restore(kp: Signer, preamble: { minResourceFee: string; transactionData: SorobanDataBuilder }) {
+  const account = await server.getAccount(kp.publicKey());
+  const fee = (BigInt(BASE_FEE) + BigInt(preamble.minResourceFee)).toString();
+  const tx = new TransactionBuilder(account, { fee, networkPassphrase: passphrase })
+    .setSorobanData(preamble.transactionData.build())
+    .addOperation(Operation.restoreFootprint({}))
+    .setTimeout(60)
+    .build();
+  const sent = await server.sendTransaction(await sign(kp, tx));
+  if (sent.status !== "PENDING") throw new ChainError(`Could not restore expired course data (${rejection(sent)}).`);
+  const done = await server.pollTransaction(sent.hash, { attempts: 30 });
+  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+    throw new ChainError(`Could not restore expired course data (${done.status}).`);
   }
 }
 

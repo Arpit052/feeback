@@ -362,12 +362,34 @@ fn next(env: &Env, key: Key) -> u32 {
     id
 }
 
+/// About one day of ledgers (one ledger closes roughly every 5 seconds).
+pub const DAY: u32 = 17_280;
+/// Data the contract touches is kept for at least this long...
+pub const KEEP_FOR: u32 = 30 * DAY;
+/// ...and only extended once it has less than this left, so most calls pay no rent.
+pub const KEEP_IF_BELOW: u32 = 7 * DAY;
+
+/// Reads an entry and, if it exists, keeps it from expiring. A course can run
+/// for a year, longer than the network keeps data by default, so every call
+/// that touches a course or enrollment pushes its expiry back.
 fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: Key) -> Option<T> {
-    env.storage().persistent().get(&key)
+    let value = env.storage().persistent().get(&key);
+    if value.is_some() {
+        keep(env, &key);
+    }
+    value
 }
 
 fn put<T: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: Key, value: &T) {
     env.storage().persistent().set(&key, value);
+    keep(env, &key);
+}
+
+fn keep(env: &Env, key: &Key) {
+    env.storage()
+        .persistent()
+        .extend_ttl(key, KEEP_IF_BELOW, KEEP_FOR);
+    env.storage().instance().extend_ttl(KEEP_IF_BELOW, KEEP_FOR);
 }
 
 #[cfg(test)]

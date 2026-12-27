@@ -1,6 +1,9 @@
+extern crate std;
 use super::*;
+use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::token::StellarAssetClient;
+use std::format;
 
 const FEE: i128 = 100;
 const MONTH: u64 = 30;
@@ -354,4 +357,180 @@ fn trial_and_notice_have_limits() {
     let ok =
         t.c.create_course(&t.institute, &n, &tok, &FEE, &12, &3, &2, &MONTH);
     assert_eq!(t.c.course(&ok).notice_months, 2);
+}
+
+#[test]
+fn every_call_keeps_course_and_enrollment_data_alive() {
+    let t = setup();
+    let e = t.c.enroll(&t.parent, &t.course);
+    let ttl = |key: Key| {
+        t.env
+            .as_contract(&t.c.address, || t.env.storage().persistent().get_ttl(&key))
+    };
+    assert!(ttl(Key::Enrollment(e)) >= KEEP_FOR - 1);
+    assert!(ttl(Key::Course(t.course)) >= KEEP_FOR - 1);
+
+    // 25 days later less than a week is left, so the next call extends it again.
+    t.env.ledger().with_mut(|l| {
+        l.sequence_number += 25 * DAY;
+        l.timestamp += 2 * MONTH;
+    });
+    assert!(ttl(Key::Enrollment(e)) < KEEP_IF_BELOW);
+    t.c.release(&e);
+    assert!(ttl(Key::Enrollment(e)) >= KEEP_FOR - 1);
+    assert!(ttl(Key::Course(t.course)) >= KEEP_FOR - 1);
+    let instance = t
+        .env
+        .as_contract(&t.c.address, || t.env.storage().instance().get_ttl());
+    assert!(instance >= KEEP_FOR - 1);
+}
+
+/// A small deterministic random number generator, so failures can be replayed.
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self, n: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.0 >> 33) % n
+    }
+}
+
+/// Hundreds of random courses, families and action sequences. After every step
+/// the money must add up and nobody may be paid more than the rules allow.
+#[test]
+fn random_courses_and_actions_never_lose_or_overpay_money() {
+    let mut r = Rng(20261227);
+    for case in 0..250 {
+        let env = Env::default();
+        env.mock_all_auths();
+        let asset = env.register_stellar_asset_contract_v2(Address::generate(&env));
+        let tok = token::Client::new(&env, &asset.address());
+        let c = FeeBackClient::new(&env, &env.register(FeeBack, ()));
+        let institute = Address::generate(&env);
+
+        let fee = 1 + r.next(1_000) as i128;
+        let months = 1 + r.next(24) as u32;
+        let trial = r.next(MAX_TRIAL as u64 + 1) as u32;
+        let notice = r.next(MAX_NOTICE as u64 + 1) as u32;
+        let period = 1 + r.next(100);
+        let name = String::from_str(&env, "Random batch");
+        let course = c.create_course(
+            &institute,
+            &name,
+            &asset.address(),
+            &fee,
+            &months,
+            &trial,
+            &notice,
+            &period,
+        );
+        let total = fee * months as i128;
+
+        let families = 1 + r.next(4) as usize;
+        let mut ids = std::vec::Vec::new();
+        let mut parents = std::vec::Vec::new();
+        for _ in 0..families {
+            let p = Address::generate(&env);
+            StellarAssetClient::new(&env, &asset.address()).mint(&p, &total);
+            env.ledger().with_mut(|l| l.timestamp += r.next(2 * period));
+            ids.push(c.enroll(&p, &course));
+            parents.push(p);
+        }
+
+        for step in 0..20 {
+            env.ledger().with_mut(|l| l.timestamp += r.next(2 * period));
+            let e = ids[r.next(ids.len() as u64) as usize];
+            // The rules, worked out independently of the contract, for this moment.
+            let before = c.enrollment(&e);
+            let co = c.course(&course);
+            let at = co.closed_at.unwrap_or(env.ledger().timestamp());
+            let done = (at.saturating_sub(before.start) / period).min(months as u64) as u32;
+            let ctx = format!("case {case} step {step} enrollment {e}");
+            match r.next(10) {
+                0..=4 => {
+                    let got = c.try_release(&e);
+                    let target = before.final_months.unwrap_or(done);
+                    if target > before.paid_months {
+                        let want = fee * (target - before.paid_months) as i128;
+                        assert_eq!(got, Ok(Ok(want)), "{ctx}: release");
+                    } else {
+                        assert_eq!(got, Err(Ok(Error::NothingDue)), "{ctx}: release");
+                    }
+                }
+                5..=8 => {
+                    let got = c.try_leave(&e);
+                    if before.final_months.is_some() {
+                        assert_eq!(got, Err(Ok(Error::AlreadyLeft)), "{ctx}: leave");
+                    } else {
+                        let used = if co.closed_at.is_some() {
+                            done
+                        } else if done < trial {
+                            (done + 1).min(months)
+                        } else {
+                            (done + 1 + notice).min(months)
+                        };
+                        assert_eq!(got, Ok(Ok(fee * (months - used) as i128)), "{ctx}: leave");
+                        assert_eq!(c.enrollment(&e).final_months, Some(used), "{ctx}");
+                    }
+                }
+                _ => {
+                    let got = c.try_close_course(&course);
+                    if co.closed_at.is_some() {
+                        assert_eq!(got, Err(Ok(Error::CourseClosed)), "{ctx}: close");
+                    } else {
+                        assert_eq!(got, Ok(Ok(())), "{ctx}: close");
+                    }
+                }
+            }
+
+            let co = c.course(&course);
+            let now = env.ledger().timestamp();
+            let mut owed_to_institute = 0;
+            let mut still_held = 0;
+            for &id in &ids {
+                let en = c.enrollment(&id);
+                let paid = fee * en.paid_months as i128;
+                owed_to_institute += paid;
+                still_held += total - paid - en.refunded;
+                let begun_at = co.closed_at.unwrap_or(now);
+                let done = ((begun_at.saturating_sub(en.start)) / period).min(months as u64) as u32;
+                let ctx = format!("case {case} step {step} enrollment {id}");
+                match en.final_months {
+                    Some(f) => {
+                        assert_eq!(en.paid_months, f, "{ctx}");
+                        assert_eq!(en.refunded, fee * (months - f) as i128, "{ctx}");
+                        assert!(f <= months, "{ctx}");
+                    }
+                    None => {
+                        assert!(en.paid_months <= done, "{ctx}: paid ahead of teaching");
+                        assert_eq!(en.refunded, 0, "{ctx}");
+                    }
+                }
+            }
+            assert_eq!(
+                tok.balance(&c.address),
+                still_held,
+                "case {case} step {step}"
+            );
+            assert_eq!(
+                tok.balance(&institute),
+                owed_to_institute,
+                "case {case} step {step}"
+            );
+        }
+
+        // Everyone leaves: nothing may stay stuck in the contract.
+        for &id in &ids {
+            let _ = c.try_leave(&id);
+        }
+        assert_eq!(tok.balance(&c.address), 0, "case {case}");
+        let families_total: i128 = parents.iter().map(|p| tok.balance(p)).sum();
+        assert_eq!(
+            families_total + tok.balance(&institute),
+            total * families as i128,
+            "case {case}"
+        );
+    }
 }

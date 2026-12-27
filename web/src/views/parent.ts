@@ -136,6 +136,7 @@ class CourseView {
           </ul>
           <div class="book-foot">
             ${closed ? `<p class="status error">The institute closed this course, so it no longer takes new students.</p>`
+              : c.token !== chain.TOKEN_ID ? `<p class="status error">This course is priced in a token FeeBack does not recognise, so paying is turned off. FeeBack courses use testnet XLM.</p>`
               : `<button class="btn green" id="pay" type="button">Pay ${xlm(total)} into FeeBack</button>`}
             <p class="status" id="out" aria-live="polite"></p>
           </div>

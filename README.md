@@ -100,9 +100,12 @@ Events: `Enrolled`, `Released`, `Refunded`, `Closed`. Errors are typed (`BadCour
 
 ## Tests and checks
 
-- **18 contract tests** ([test.rs](contracts/feeback/src/test.rs)). They cover leaving in every month 0–13, with and without collecting first, and with a trial and notice period, and check that institute + refund always equals what the parent paid. Closing a course waives the notice, and trial and notice limits are enforced. They also cover signatures for each call, a parent trying to close a course, refunds after closing without signatures, payouts stopping at the close date, two courses staying separate, a parent without enough money, overflow, and events.
-- **10 web tests** ([util.test.ts](web/test/util.test.ts)). They run the same month-by-month cases as the contract tests against the numbers shown on screen, and check that terms, errors and amounts read correctly.
-- **On every push** ([testnet.yml](.github/workflows/testnet.yml)): `cargo fmt`, `clippy -D warnings`, contract tests and web tests run. The contract is redeployed only if its code changed. Then the full story runs on testnet with fresh accounts, [PROOF.md](PROOF.md) is updated, and the site build is checked.
+- **20 contract tests** ([test.rs](contracts/feeback/src/test.rs)), including:
+  - a **randomised test** that builds 250 random courses (fee, length, trial, notice, month length) with up to four families each, runs 20 random collect, leave and close actions on each, and checks every result against the rules worked out independently. After every step the contract's balance must equal what it still holds for families, and the institute's must equal what it was paid. At the end everyone leaves and the contract must be empty. Breaking any rule in the contract makes it fail.
+  - leaving in every month 0–13, with and without a trial and notice, signatures for each call, closing, overflow, events, and storage being kept alive. They also cover signatures for each call, a parent trying to close a course, refunds after closing without signatures, payouts stopping at the close date, two courses staying separate, a parent without enough money, overflow, and events.
+- **10 app tests** ([util.test.ts](web/test/util.test.ts)). They run the same month-by-month cases as the contract tests against the numbers shown on screen, and check that terms, errors and amounts read correctly.
+- **12 browser tests** ([app.spec.ts](web/e2e/app.spec.ts)) in Chrome with an in-memory chain: listing, paying, leaving in the trial and after it, changing your mind, collecting, closing and refunding, a closed course refusing students, an unknown token refusing payment, a wrong link, Freighter missing, and phone layout.
+- **On every push** ([testnet.yml](.github/workflows/testnet.yml)): `cargo fmt`, `clippy -D warnings`, contract tests, app tests and browser tests run. The contract is redeployed only if its code changed. Then the full story runs on testnet with fresh accounts, [PROOF.md](PROOF.md) is updated, and the site build is checked.
 - **Every day** ([keep-alive.yml](.github/workflows/keep-alive.yml)): the contract's storage lifetime on testnet is extended, and the full story runs again, so the live app keeps working after submission.
 
 ## Run it yourself
@@ -115,7 +118,8 @@ stellar contract upload --wasm target/wasm32v1-none/release/feeback.wasm --sourc
 stellar contract deploy --wasm-hash <hash> --source me --network testnet
 # put the hash and contract ID in web/src/deployment.json, then:
 cd web && npm ci
-npm test                                     # web tests
+npm test                                     # app tests
+npx playwright test                          # browser tests
 npm run dev                                  # the app
 npm run demo                                 # the full story on testnet, writes PROOF.md
 ```
@@ -138,7 +142,7 @@ npm run demo                                 # the full story on testnet, writes
 ## Limits
 
 - Testnet only, with test XLM. Not audited and not legal advice.
-- Course data uses the network's default storage lifetime. The daily job extends the contract itself; a real deployment would also extend long courses.
+- Stellar keeps contract data for a limited time. Every call that touches a course or enrollment keeps it for at least 30 more days, and if a course goes untouched long enough to be archived, the app restores it before the next call.
 
 ## License
 
