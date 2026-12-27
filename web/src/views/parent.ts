@@ -130,9 +130,9 @@ class CourseView {
           <div class="book-head"><div><small>Course fee</small><strong>${xlm(total)}</strong></div><div class="r"><small>Paid to the institute</small><span>${xlm(c.monthly_fee)} after each month</span></div></div>
           <ul class="promises">
             <li>Your money goes into FeeBack, not to the institute.</li>
-            <li>The institute can only collect a month's fee after that month is taught.</li>
+            <li>The institute gets each month's fee on that month's first day, never earlier.</li>
             <li>${leavePromise(c)}</li>
-            <li>If the institute closes the course, only finished months count, with no notice.</li>
+            <li>If the institute closes the course, you get back every month that had not begun, with no notice.</li>
           </ul>
           <div class="book-foot">
             ${closed ? `<p class="status error">The institute closed this course, so it no longer takes new students.</p>`
@@ -155,12 +155,15 @@ class CourseView {
     const rows: string[] = [`<tr><td>${when(start)}</td><td>Fee paid in, ${c.months} months</td><td class="n out"></td><td class="n back"></td><td class="n">${xlm(held)}</td></tr>`];
     for (let m = 1; m <= e.paid_months; m++) {
       held -= fee;
-      const at = Math.min(start + m * period, Date.now() / 1000);
-      rows.push(`<tr><td>${when(at)}</td><td>Month ${m} ${m <= taughtByLeave ? "taught" : m === taughtByLeave + 1 ? "in progress when leaving" : "notice"}</td><td class="n out">${xlm(fee)}</td><td class="n back"></td><td class="n">${xlm(held)}</td></tr>`);
+      const at = Math.min(start + (m - 1) * period, Date.now() / 1000);
+      const label = s.left
+        ? (m <= taughtByLeave ? "taught" : m === taughtByLeave + 1 ? "in progress when leaving" : "notice")
+        : (m <= s.completed ? "taught" : "paid on its first day");
+      rows.push(`<tr><td>${when(at)}</td><td>Month ${m} ${label}</td><td class="n out">${xlm(fee)}</td><td class="n back"></td><td class="n">${xlm(held)}</td></tr>`);
     }
     if (!s.left) {
-      for (let m = e.paid_months + 1; m <= s.completed; m++) {
-        rows.push(`<tr class="pending"><td>${when(start + m * period)}</td><td>Month ${m} taught, payout not yet collected</td><td class="n"></td><td class="n"></td><td class="n">${xlm(held)}</td></tr>`);
+      for (let m = e.paid_months + 1; m <= s.begun; m++) {
+        rows.push(`<tr class="pending"><td>${when(start + (m - 1) * period)}</td><td>Month ${m} began, fee not yet collected</td><td class="n"></td><td class="n"></td><td class="n">${xlm(held)}</td></tr>`);
       }
       if (s.current) rows.push(`<tr class="now"><td>Now</td><td>Month ${s.current} of ${c.months} in progress</td><td class="n"></td><td class="n"></td><td class="n">${xlm(held)}</td></tr>`);
     } else {

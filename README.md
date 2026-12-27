@@ -23,9 +23,9 @@ The money sits with the institute, so the refund depends on the institute. FeeBa
 
 ## What FeeBack does
 
-1. **The institute lists a course:** a monthly fee, a number of months, a trial (up to 3 months) and a notice period (up to 2 months). Parents see all of it before paying.
+1. **The institute lists a course:** a monthly fee, a number of months, a trial (up to 3 months) and a notice period (up to 3 months). Parents see all of it before paying.
 2. **The parent pays the whole fee into the contract,** not to the institute. Nobody can move it by hand, not the institute and not FeeBack.
-3. **The institute collects each month's fee once that month is taught.** Never in advance. Anyone can trigger the payout, so it never depends on one party being online.
+3. **The institute is paid each month's fee on that month's first day.** Month 1 is paid the moment the parent enrolls. Later months can be collected from their first day, never earlier. Anyone can trigger the payout, so it never depends on one party being online.
 4. **If the student leaves during the trial,** only the current month counts. **After the trial,** the institute also keeps the notice months. Every later month goes back to the parent in the same transaction, and nobody's permission is needed.
 5. **If the institute closes the course,** it keeps only the months it finished, and any family can be refunded without the institute's signature.
 
@@ -38,10 +38,10 @@ A refund-anytime rule protects parents but leaves the institute exposed: it hire
 | When the student leaves | Institute keeps | Family gets back |
 |---|---|---|
 | During the trial | the current month | every later month |
-| After the trial | the current month + notice (≤ 2 months) | every later month |
-| The institute closes the course | only months finished | everything else |
+| After the trial | the current month + notice (≤ 3 months) | every later month |
+| The institute closes the course | months finished, plus a month in progress it was already paid | every month that had not begun |
 
-The trial gives the family time to judge the coaching without risk. The notice gives the institute time to plan, and it makes families think before leaving on a whim. Both are capped in the contract and both are time-based, so nothing needs an arbiter. With no notice period, FeeBack matches the 2024 guidelines' pro-rata rule exactly.
+The trial gives the family time to judge the coaching without risk. The notice gives the institute time to plan, and it makes families think before leaving on a whim. With 3 months of notice, a student who leaves in month 9 or later still pays for the full year. Paying each month on its first day keeps the institute's cash coming in the way it is used to, and a month that has begun is always the institute's, even if the student leaves halfway through it. Both are capped in the contract and both are time-based, so nothing needs an arbiter. With no notice period, FeeBack matches the 2024 guidelines' pro-rata rule exactly.
 
 ## Try it in two minutes
 
@@ -75,24 +75,25 @@ sequenceDiagram
     participant I as Institute
     I->>C: create_course(fee, months, month length)
     P->>C: enroll(course), pays fee × months
-    Note over C: holds the whole fee
-    loop after each month
+    C->>I: month 1, at once
+    Note over C: holds the rest
+    loop on the first day of each month
         I->>C: release(enrollment)
-        C->>I: fees for months taught
+        C->>I: that month's fee
     end
     P->>C: leave(enrollment)
-    C->>I: the current month
-    C->>P: every month not taught
+    C->>I: notice months, if any
+    C->>P: every later month
 ```
 
 ### Contract interface
 
 | Function | Who signs | What it does |
 |---|---|---|
-| `create_course(institute, name, token, monthly_fee, months, trial_months, notice_months, period)` | institute | Lists a course. Name 1–60 characters, 1–60 months, trial ≤ 3, notice ≤ 2, rejects fees that would overflow. |
-| `enroll(parent, course)` | parent | Moves `monthly_fee × months` into the contract. |
-| `release(enrollment)` | anyone | Pays the institute for months finished and not yet paid. |
-| `leave(enrollment)` | parent, or anyone once the course is closed | Pays the current month (plus notice after the trial), refunds the rest, ends the enrollment. |
+| `create_course(institute, name, token, monthly_fee, months, trial_months, notice_months, period)` | institute | Lists a course. Name 1–60 characters, 1–60 months, trial ≤ 3, notice ≤ 3, rejects fees that would overflow. |
+| `enroll(parent, course)` | parent | Moves `monthly_fee × months` into the contract and pays month 1 to the institute. |
+| `release(enrollment)` | anyone | Pays the institute for every month that has begun and is not yet paid. |
+| `leave(enrollment)` | parent, or anyone once the course is closed | Pays the current month (plus notice after the trial), refunds the rest, ends the enrollment. A month already paid is never refunded. |
 | `close_course(course)` | institute | Stops new enrollments and freezes the months owed. |
 | `quote`, `course`, `enrollment`, `course_enrollments` | nobody | Reads. |
 

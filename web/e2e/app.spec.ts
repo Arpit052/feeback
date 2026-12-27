@@ -73,15 +73,19 @@ test("changing your mind keeps you in the course", async ({ page }) => {
   await expect(page.locator(".leave-panel")).toContainText("If your child leaves now");
 });
 
-test("the institute collects only finished months", async ({ page }) => {
+test("the institute gets month 1 at once and each later month on its first day", async ({ page }) => {
   const id = await listCourse(page);
   await payAsParent(page, id);
-  await advance(page, 130); // two months finished
+  await page.goto(`#/institute/${id}`);
+  await expect(page.locator("#collected")).toContainText("100 XLM");
+  await expect(page.locator("#collect")).toHaveText("Nothing due yet");
+  await advance(page, 130); // month 3 has begun
+  await page.goto("#/");
   await page.goto(`#/institute/${id}`);
   const collect = page.locator("#collect");
   await expect(collect).toHaveText("Collect 200 XLM due");
   await collect.click();
-  await expect(page.locator("#collected")).toContainText("200 XLM");
+  await expect(page.locator("#collected")).toContainText("300 XLM"); // month 1 was paid on day 1
   await expect(collect).toHaveText("Nothing due yet");
 });
 

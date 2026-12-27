@@ -66,7 +66,7 @@ function listView(body: HTMLElement, me: Signer) {
     <div class="split">
       <section class="book form-book">
         <h2>List a course</h2>
-        <p class="hint">Parents pay the whole course into FeeBack. You can collect each month's fee once that month is taught.</p>
+        <p class="hint">Parents pay the whole course into FeeBack. Month 1's fee reaches you at once, and each later month's fee on that month's first day.</p>
         <form id="new" novalidate>
           <label>Course name<input name="course" maxlength="60" required value="Morning batch 2027"></label>
           <div class="row2">
@@ -78,7 +78,7 @@ function listView(body: HTMLElement, me: Signer) {
               <select name="trial">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${n === 2 ? "selected" : ""}>${n ? `First ${n} month${n > 1 ? "s" : ""}` : "No trial"}</option>`).join("")}</select>
             </label>
             <label>Notice after the trial
-              <select name="notice">${[0, 1, 2].map((n) => `<option value="${n}" ${n === 1 ? "selected" : ""}>${n ? `${n} month${n > 1 ? "s" : ""}` : "None"}</option>`).join("")}</select>
+              <select name="notice">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${n === 1 ? "selected" : ""}>${n ? `${n} month${n > 1 ? "s" : ""}` : "None"}</option>`).join("")}</select>
             </label>
           </div>
           <p class="hint small" id="terms-hint"></p>
@@ -228,7 +228,7 @@ async function courseView(body: HTMLElement, me: Signer, id: number, refreshChip
       due = [];
       const rows = list.map((e, i) => {
         const s = standing(course, e);
-        const owed = s.left ? 0n : course.monthly_fee * BigInt(Math.max(0, s.completed - e.paid_months));
+        const owed = course.monthly_fee * BigInt(s.due);
         if (owed > 0n) due.push(ids[i]);
         collected += course.monthly_fee * BigInt(e.paid_months);
         dueSum += owed;

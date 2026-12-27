@@ -37,7 +37,7 @@ export interface Quote { months_used: number; to_institute: bigint; refund: bigi
 
 /** The contract's errors, in the words a parent or institute would use. */
 const CONTRACT_ERRORS: Record<number, string> = {
-  1: "Check the course details: a name up to 60 characters, a fee above zero, 1 to 60 months, a trial of up to 3 months and a notice of up to 2 months.",
+  1: "Check the course details: a name up to 60 characters, a fee above zero, 1 to 60 months, a trial of up to 3 months and a notice of up to 3 months.",
   2: "This course does not exist on FeeBack. Check the link you were sent.",
   3: "This enrollment does not exist.",
   4: "This course has been closed by the institute, so it no longer takes new students.",

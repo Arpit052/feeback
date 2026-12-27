@@ -21,13 +21,13 @@ export async function runScenario(contractId: string, step: (s: Step) => void) {
   say("An institute lists a 12-month course at 100 XLM a month, with a 2-month trial and 1 month of notice", course.hash);
 
   const a = await chain.enroll(contractId, parent, course.courseId);
-  say("A parent pays the full 1,200 XLM into the contract", a.hash);
+  say("A parent pays the full 1,200 XLM into the contract, and month 1's 100 XLM goes to the institute at once", a.hash);
   const b = await chain.enroll(contractId, other, course.courseId);
   say("A second parent pays the full 1,200 XLM", b.hash);
   const { start } = await chain.readEnrollment(contractId, parent.publicKey(), a.enrollmentId);
 
   await chain.waitUntil(start, 2 * MONTH_SECONDS);
-  say("The institute collects 200 XLM for two months taught",
+  say("On the first day of month 3, the institute collects 200 XLM for months 2 and 3",
     (await chain.release(contractId, institute, a.enrollmentId)).hash);
   say("In month 3, after the trial, the first student leaves: the institute keeps month 3 and 1 month of notice, and 800 XLM goes back to the parent",
     (await chain.leave(contractId, parent, a.enrollmentId)).hash);

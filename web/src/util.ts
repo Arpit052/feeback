@@ -40,6 +40,10 @@ export interface Standing {
   current: number;
   /** What leaving now would cost and return. */
   usedIfLeave: number;
+  /** Months that have begun, so their fees may be collected (each on its first day). */
+  begun: number;
+  /** Months begun but not yet paid to the institute. */
+  due: number;
   /** Notice months included in usedIfLeave: 0 during the trial or after the course is closed. */
   noticeIfLeave: number;
   /** True while the current month is inside the trial. */
@@ -64,8 +68,12 @@ export function standing(c: Course, e: Enrollment, nowSeconds = Date.now() / 100
   const left = e.final_months !== null && e.final_months !== undefined;
   const inTrial = completed < c.trial_months;
   const notice = closed || inTrial ? 0 : c.notice_months;
-  const usedIfLeave = closed ? completed : Math.min(c.months, completed + 1 + notice);
+  // Each month is paid on its first day, and a month already paid is never refunded.
+  const rule = closed ? completed : Math.min(c.months, completed + 1 + notice);
+  const usedIfLeave = Math.max(rule, e.paid_months);
   const noticeIfLeave = closed ? 0 : Math.max(0, usedIfLeave - Math.min(c.months, completed + 1));
+  const begun = closed ? Math.max(completed, e.paid_months) : Math.min(c.months, completed + 1);
+  const due = left ? 0 : Math.max(0, begun - e.paid_months);
   const total = c.monthly_fee * BigInt(c.months);
   const held = total - c.monthly_fee * BigInt(e.paid_months) - e.refunded;
   const finished = completed >= c.months;
@@ -74,6 +82,8 @@ export function standing(c: Course, e: Enrollment, nowSeconds = Date.now() / 100
     current: left || closed || finished ? 0 : completed + 1,
     usedIfLeave,
     noticeIfLeave,
+    begun,
+    due,
     inTrial: inTrial && !closed && !left,
     refundIfLeave: left ? 0n : c.monthly_fee * BigInt(c.months - usedIfLeave),
     left,

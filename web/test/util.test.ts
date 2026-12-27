@@ -25,13 +25,22 @@ test("leaving in any month: the current month counts, the rest comes back", () =
   }
 });
 
-test("collected months are no longer held", () => {
+test("collected months are no longer held, and a begun month is due on its first day", () => {
   const s = standing(course(), enrollment({ paid_months: 2 }), 2 * MONTH + 5);
   assert.equal(s.completed, 2);
   assert.equal(s.current, 3);
+  assert.equal(s.begun, 3);
+  assert.equal(s.due, 1);
   assert.equal(s.held, 10n * FEE);
   assert.equal(s.refundIfLeave, 9n * FEE);
   assert.equal(s.nextAt, 3 * MONTH);
+});
+
+test("a month already paid is never refunded, even when the course closes mid-month", () => {
+  const s = standing(course(BigInt(2 * MONTH + 10)), enrollment({ paid_months: 3 }), 9 * MONTH);
+  assert.equal(s.usedIfLeave, 3);
+  assert.equal(s.refundIfLeave, 9n * FEE);
+  assert.equal(s.due, 0);
 });
 
 test("a closed course counts only finished months, however long you wait", () => {
@@ -93,6 +102,7 @@ test("closing a course waives the notice", () => {
 test("terms and leaving cost read as plain sentences", () => {
   assert.equal(terms(course(null, 2, 1)), "2-month trial, then 1 month notice");
   assert.equal(terms(course(null, 0, 2)), "2 months notice when leaving");
+  assert.equal(terms(course(null, 2, 3)), "2-month trial, then 3 months notice");
   assert.equal(terms(course()), "No notice period");
   assert.equal(leaveCost(standing(course(null, 2, 1), enrollment(), 3 * MONTH + 1)), "Month 4 counts as taught, plus 1 month notice.");
   assert.equal(leaveCost(standing(course(null, 2, 1), enrollment(), 1)), "Month 1 counts as taught.");

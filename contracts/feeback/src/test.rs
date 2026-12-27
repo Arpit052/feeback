@@ -60,7 +60,8 @@ impl T<'_> {
 fn leaving_in_month_three_refunds_nine_months_at_once() {
     let t = setup();
     let e = t.c.enroll(&t.parent, &t.course);
-    assert_eq!(t.held(), 1_200);
+    assert_eq!(t.held(), 1_100); // month 1 is paid to the institute on day 1
+    assert_eq!(t.token.balance(&t.institute), 100);
     t.wait(2 * MONTH + 5); // in month 3
     assert_eq!(t.c.leave(&e), 900);
     assert_eq!(t.token.balance(&t.parent), START - 300);
@@ -71,12 +72,17 @@ fn leaving_in_month_three_refunds_nine_months_at_once() {
 }
 
 #[test]
-fn institute_is_paid_only_for_finished_months() {
+fn institute_is_paid_each_month_on_its_first_day() {
     let t = setup();
     let e = t.c.enroll(&t.parent, &t.course);
+    assert_eq!(t.token.balance(&t.institute), 100);
     assert_eq!(t.c.try_release(&e), Err(Ok(Error::NothingDue)));
-    t.wait(2 * MONTH + 5);
-    assert_eq!(t.c.release(&e), 200);
+    t.wait(MONTH - 1); // still month 1
+    assert_eq!(t.c.try_release(&e), Err(Ok(Error::NothingDue)));
+    t.wait(1); // month 2 begins
+    assert_eq!(t.c.release(&e), 100);
+    t.wait(MONTH + 5); // month 3
+    assert_eq!(t.c.release(&e), 100);
     assert_eq!(t.c.try_release(&e), Err(Ok(Error::NothingDue)));
     let q = t.c.quote(&e);
     assert_eq!((q.months_used, q.refund), (3, 900));
@@ -89,7 +95,7 @@ fn full_course_pays_institute_everything() {
     let t = setup();
     let e = t.c.enroll(&t.parent, &t.course);
     t.wait(40 * MONTH);
-    assert_eq!(t.c.release(&e), 1_200);
+    assert_eq!(t.c.release(&e), 1_100);
     assert_eq!(t.c.leave(&e), 0);
     assert_eq!(t.held(), 0);
 }
@@ -228,9 +234,22 @@ fn a_closed_course_stops_paying_the_institute() {
         Err(Ok(Error::CourseClosed))
     );
     t.wait(20 * MONTH);
-    assert_eq!(t.c.release(&e), 200);
+    assert_eq!(t.c.release(&e), 100); // month 2; month 3 never began
     assert_eq!(t.c.try_release(&e), Err(Ok(Error::NothingDue)));
     assert_eq!(t.c.quote(&e).refund, 1_000);
+}
+
+#[test]
+fn closing_mid_month_keeps_a_month_already_paid_and_refunds_the_rest() {
+    let t = setup();
+    let e = t.c.enroll(&t.parent, &t.course);
+    t.wait(2 * MONTH + 1);
+    assert_eq!(t.c.release(&e), 200); // months 2 and 3, on their first days
+    t.c.close_course(&t.course); // halfway through month 3
+    assert_eq!(t.c.quote(&e).months_used, 3);
+    assert_eq!(t.c.leave(&e), 900);
+    assert_eq!(t.token.balance(&t.institute), 300);
+    assert_eq!(t.held(), 0);
 }
 
 #[test]
@@ -248,10 +267,10 @@ fn courses_do_not_affect_each_other() {
     );
     let a = t.c.enroll(&t.parent, &t.course);
     let b = t.c.enroll(&t.parent, &other);
-    assert_eq!(t.held(), 1_200 + 300);
+    assert_eq!(t.held(), 1_100 + 250);
     t.c.close_course(&t.course);
     assert_eq!(t.c.course(&other).closed_at, None);
-    assert_eq!(t.c.leave(&a), 1_200);
+    assert_eq!(t.c.leave(&a), 1_100);
     assert_eq!(t.c.quote(&b).refund, 250);
     assert_eq!(t.c.course_enrollments(&other), Vec::from_array(&t.env, [b]));
 }
@@ -351,12 +370,12 @@ fn trial_and_notice_have_limits() {
         Err(Ok(Error::BadCourse))
     );
     assert_eq!(
-        t.c.try_create_course(&t.institute, &n, &tok, &FEE, &12, &0, &3, &MONTH),
+        t.c.try_create_course(&t.institute, &n, &tok, &FEE, &12, &0, &4, &MONTH),
         Err(Ok(Error::BadCourse))
     );
     let ok =
-        t.c.create_course(&t.institute, &n, &tok, &FEE, &12, &3, &2, &MONTH);
-    assert_eq!(t.c.course(&ok).notice_months, 2);
+        t.c.create_course(&t.institute, &n, &tok, &FEE, &12, &3, &3, &MONTH);
+    assert_eq!(t.c.course(&ok).notice_months, 3);
 }
 
 #[test]
@@ -451,7 +470,12 @@ fn random_courses_and_actions_never_lose_or_overpay_money() {
             match r.next(10) {
                 0..=4 => {
                     let got = c.try_release(&e);
-                    let target = before.final_months.unwrap_or(done);
+                    let begun = if co.closed_at.is_some() {
+                        done.max(before.paid_months)
+                    } else {
+                        (done + 1).min(months)
+                    };
+                    let target = before.final_months.unwrap_or(begun);
                     if target > before.paid_months {
                         let want = fee * (target - before.paid_months) as i128;
                         assert_eq!(got, Ok(Ok(want)), "{ctx}: release");
@@ -464,13 +488,14 @@ fn random_courses_and_actions_never_lose_or_overpay_money() {
                     if before.final_months.is_some() {
                         assert_eq!(got, Err(Ok(Error::AlreadyLeft)), "{ctx}: leave");
                     } else {
-                        let used = if co.closed_at.is_some() {
+                        let rule = if co.closed_at.is_some() {
                             done
                         } else if done < trial {
                             (done + 1).min(months)
                         } else {
                             (done + 1 + notice).min(months)
                         };
+                        let used = rule.max(before.paid_months);
                         assert_eq!(got, Ok(Ok(fee * (months - used) as i128)), "{ctx}: leave");
                         assert_eq!(c.enrollment(&e).final_months, Some(used), "{ctx}");
                     }
@@ -504,7 +529,14 @@ fn random_courses_and_actions_never_lose_or_overpay_money() {
                         assert!(f <= months, "{ctx}");
                     }
                     None => {
-                        assert!(en.paid_months <= done, "{ctx}: paid ahead of teaching");
+                        // Never paid for a month that has not begun.
+                        assert!(en.paid_months >= 1, "{ctx}: month 1 not paid on day 1");
+                        if co.closed_at.is_none() {
+                            assert!(
+                                en.paid_months <= (done + 1).min(months),
+                                "{ctx}: paid ahead"
+                            );
+                        }
                         assert_eq!(en.refunded, 0, "{ctx}");
                     }
                 }

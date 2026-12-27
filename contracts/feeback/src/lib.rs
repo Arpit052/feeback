@@ -1,16 +1,17 @@
 //! FeeBack: coaching fees that come back when a student leaves.
 //!
 //! A parent pays the whole course fee into this contract instead of to the
-//! institute. The institute is paid one month at a time, for months already
-//! taught. If the student leaves, the institute keeps the months used so far
-//! (the current month counts as used) and the rest goes straight back to the
-//! parent in the same transaction.
+//! institute. The institute is paid one month at a time, each month's fee on
+//! that month's first day. If the student leaves, the institute keeps the
+//! months used so far (a month that has begun counts in full) and the rest
+//! goes straight back to the parent in the same transaction.
 //!
 //! To be fair to the institute as well, a course can have a trial and a
 //! notice period. Leaving during the trial costs only the current month.
 //! Leaving after it also costs the notice months, so the institute has time
 //! to plan. If the institute closes the course itself, neither applies and it
-//! keeps only the months it finished. With no notice period this is exactly
+//! keeps only the months it finished, plus a month in progress it was already
+//! paid. With no notice period this is exactly
 //! the pro-rata refund rule in India's 2024 coaching-centre guidelines.
 #![no_std]
 // A course is defined by its terms, so create_course takes them all as arguments,
@@ -116,7 +117,7 @@ pub struct Closed {
 /// Longest trial a course can offer, in months.
 pub const MAX_TRIAL: u32 = 3;
 /// Longest notice period a course can ask for, in months.
-pub const MAX_NOTICE: u32 = 2;
+pub const MAX_NOTICE: u32 = 3;
 
 #[contract]
 pub struct FeeBack;
@@ -181,18 +182,17 @@ impl FeeBack {
             &total,
         );
         let id = next(&env, Key::Enrollments);
-        put(
-            &env,
-            Key::Enrollment(id),
-            &Enrollment {
-                course: course_id,
-                parent: parent.clone(),
-                start: env.ledger().timestamp(),
-                paid_months: 0,
-                final_months: None,
-                refunded: 0,
-            },
-        );
+        let mut e = Enrollment {
+            course: course_id,
+            parent: parent.clone(),
+            start: env.ledger().timestamp(),
+            paid_months: 0,
+            final_months: None,
+            refunded: 0,
+        };
+        // Month 1 has begun, so its fee goes to the institute straight away.
+        pay_institute(&env, &c, &mut e, 1);
+        put(&env, Key::Enrollment(id), &e);
         let mut list: Vec<u32> =
             get(&env, Key::CourseEnrollments(course_id)).unwrap_or(Vec::new(&env));
         list.push_back(id);
@@ -207,11 +207,12 @@ impl FeeBack {
         Ok(id)
     }
 
-    /// Pays the institute for months already taught. Anyone may call it.
+    /// Pays the institute for every month that has begun, on its first day.
+    /// Anyone may call it.
     pub fn release(env: Env, enrollment_id: u32) -> Result<i128, Error> {
         let mut e = enrollment(&env, enrollment_id)?;
         let c = course(&env, e.course)?;
-        let earned = e.final_months.unwrap_or_else(|| completed(&env, &c, &e));
+        let earned = e.final_months.unwrap_or_else(|| begun(&env, &c, &e));
         let amount = pay_institute(&env, &c, &mut e, earned);
         if amount == 0 {
             return Err(Error::NothingDue);
@@ -318,20 +319,31 @@ fn completed(env: &Env, c: &Course, e: &Enrollment) -> u32 {
     m.min(c.months as u64) as u32
 }
 
-/// Months charged when leaving. During the trial: the current month. After
-/// it: the current month plus the notice months. If the institute closed the
-/// course: only the months it finished.
-fn used_on_exit(env: &Env, c: &Course, e: &Enrollment) -> u32 {
+/// Months the institute may collect now: each month is paid on its first day.
+/// After the course is closed, no new month begins.
+fn begun(env: &Env, c: &Course, e: &Enrollment) -> u32 {
     let done = completed(env, c, e);
     if c.closed_at.is_some() {
-        return done;
-    }
-    let notice = if done < c.trial_months {
-        0
+        done.max(e.paid_months)
     } else {
-        c.notice_months
+        (done + 1).min(c.months)
+    }
+}
+
+/// Months charged when leaving. During the trial: the current month. After
+/// it: the current month plus the notice months. If the institute closed the
+/// course: the months it finished. A month already paid out is never refunded,
+/// so a course closed halfway through a month keeps that month.
+fn used_on_exit(env: &Env, c: &Course, e: &Enrollment) -> u32 {
+    let done = completed(env, c, e);
+    let used = if c.closed_at.is_some() {
+        done
+    } else if done < c.trial_months {
+        (done + 1).min(c.months)
+    } else {
+        (done + 1 + c.notice_months).min(c.months)
     };
-    (done + 1 + notice).min(c.months)
+    used.max(e.paid_months)
 }
 
 fn pay_institute(env: &Env, c: &Course, e: &mut Enrollment, months: u32) -> i128 {

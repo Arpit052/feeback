@@ -29,16 +29,18 @@ export async function balance(_s: string, a: string) { return st.bal[a] ?? 0n; }
 const move = (from: string, to: string, v: bigint) => { if ((st.bal[from] ?? 0n) < v) throw new ChainError("This wallet does not have enough test XLM."); st.bal[from] -= v; st.bal[to] = (st.bal[to] ?? 0n) + v; };
 const C = "CONTRACT";
 const completed = (c: Course, e: Enrollment) => { const t = c.closed_at ?? now(); return Math.min(c.months, Number((t - e.start) / c.period)); };
+const begun = (c: Course, e: Enrollment) => c.closed_at !== null ? Math.max(completed(c, e), e.paid_months) : Math.min(c.months, completed(c, e) + 1);
 export async function createCourse(_i: string, kp: Keypair, name: string, fee: bigint, months: number, trial_months: number, notice_months: number, period: bigint) {
   const r = await tx(); st.courses.push({ name, institute: kp.publicKey(), token: TOKEN_ID, monthly_fee: fee, months, trial_months, notice_months, period, closed_at: null }); return { ...r, courseId: st.courses.length - 1 }; }
 export async function enroll(_i: string, kp: Keypair, course: number) {
   const c = st.courses[course]; if (!c) throw err(2, "This course does not exist on FeeBack. Check the link you were sent."); if (c.closed_at !== null) throw err(4, "closed");
   const r = await tx(); move(kp.publicKey(), C, c.monthly_fee * BigInt(c.months));
-  st.ens.push({ course, parent: kp.publicKey(), start: now(), paid_months: 0, final_months: null, refunded: 0n }); (st.byCourse[course] ??= []).push(st.ens.length - 1); return { ...r, enrollmentId: st.ens.length - 1 }; }
+  const e: Enrollment = { course, parent: kp.publicKey(), start: now(), paid_months: 0, final_months: null, refunded: 0n }; pay(c, e, 1);
+  st.ens.push(e); (st.byCourse[course] ??= []).push(st.ens.length - 1); return { ...r, enrollmentId: st.ens.length - 1 }; }
 function pay(c: Course, e: Enrollment, m: number) { if (m <= e.paid_months) return 0n; const v = c.monthly_fee * BigInt(m - e.paid_months); move(C, c.institute, v); e.paid_months = m; return v; }
-export async function release(_i: string, _k: Keypair, id: number) { const e = st.ens[id], c = st.courses[e.course]; const r = await tx(); if (pay(c, e, e.final_months ?? completed(c, e)) === 0n) throw err(6, "Nothing is due yet."); return { ...r, value: undefined }; }
+export async function release(_i: string, _k: Keypair, id: number) { const e = st.ens[id], c = st.courses[e.course]; const r = await tx(); if (pay(c, e, e.final_months ?? begun(c, e)) === 0n) throw err(6, "Nothing is due yet."); return { ...r, value: undefined }; }
 export async function leave(_i: string, _k: Keypair, id: number) { const e = st.ens[id], c = st.courses[e.course]; if (e.final_months !== null) throw err(5, "already left"); const r = await tx();
-  const done = completed(c, e); const used = c.closed_at !== null ? done : Math.min(c.months, done + 1 + (done < c.trial_months ? 0 : c.notice_months)); pay(c, e, used); const refund = c.monthly_fee * BigInt(c.months - used); if (refund) move(C, e.parent, refund); e.final_months = used; e.refunded = refund; return { ...r, value: undefined }; }
+  const done = completed(c, e); const used = Math.max(e.paid_months, c.closed_at !== null ? done : Math.min(c.months, done + 1 + (done < c.trial_months ? 0 : c.notice_months))); pay(c, e, used); const refund = c.monthly_fee * BigInt(c.months - used); if (refund) move(C, e.parent, refund); e.final_months = used; e.refunded = refund; return { ...r, value: undefined }; }
 export async function closeCourse(_i: string, _k: Keypair, id: number) { const r = await tx(); st.courses[id].closed_at = now(); return { ...r, value: undefined }; }
 const clone = <T>(x: T): T => ({ ...(x as object) }) as T;
 export async function readCourse(_i: string, _s: string, id: number) { const c = st.courses[id]; if (!c) throw err(2, "This course does not exist on FeeBack. Check the link you were sent."); return clone(c); }

@@ -57,7 +57,7 @@ export function renderHome(root: HTMLElement) {
         <p class="kicker">Coaching fees on Stellar</p>
         <h1>Wrong coaching? Your child can still leave.</h1>
         <p class="lede">Families take loans and spend savings to pay a year of coaching upfront. Once it is paid, a student who is struggling, or in the wrong place, stays anyway, because leaving means losing the money.</p>
-        <p class="lede">FeeBack holds the fee in a contract. The institute is paid for each month it teaches. If the student leaves, the rest comes back at once, after a short notice the institute sets upfront.</p>
+        <p class="lede">FeeBack holds the fee in a contract. The institute is paid at the start of each month. If the student leaves, the rest comes back at once, after a short notice the institute sets upfront.</p>
         <div class="actions">
           <a class="btn green" href="#/institute">Create a course</a>
           <a class="btn line-dark" href="#/parent">Join with a course link</a>
@@ -83,8 +83,8 @@ export function renderHome(root: HTMLElement) {
       </div>
       <ol class="steps">
         <li class="card"><b>The parent pays into FeeBack</b>The whole fee waits in a contract on Stellar. Nobody can take it out by hand, not the institute and not FeeBack.</li>
-        <li class="card"><b>The institute is paid monthly</b>After each month is taught, that month's fee can be collected. Never a month in advance.</li>
-        <li class="card"><b>Leaving returns the rest</b>During the trial, leaving costs only the current month. After it, the institute also keeps the notice it set upfront, at most 2 months. Every later month goes back at once, and no permission is needed.</li>
+        <li class="card"><b>The institute is paid monthly</b>Each month's fee goes to the institute on that month's first day. Never a month early.</li>
+        <li class="card"><b>Leaving returns the rest</b>During the trial, leaving costs only the current month. After it, the institute also keeps the notice it set upfront, at most 3 months. Every later month goes back at once, and no permission is needed.</li>
       </ol>
       <p class="fine">What FeeBack guarantees: you never pay for more than the current month and the notice you agreed to before paying. If the institute closes the course, not even that. It does not judge how well a month was taught. If the teaching is not working, leaving is the remedy.</p>
     </section>
@@ -125,8 +125,8 @@ export function renderHome(root: HTMLElement) {
           <p>The whole fee is already in the contract on day one. Each month's share can be collected as soon as the month ends, with no instalments to chase.</p>
         </article>
         <article class="card">
-          <h3>A notice period you choose</h3>
-          <p>A student who leaves after the trial still pays the notice you set, up to 2 months, so a mid-year move to a new centre does not hit you overnight. Parents see the terms before they pay.</p>
+          <h3>Paid upfront each month, with notice</h3>
+          <p>Each month's fee reaches you on its first day. A student who leaves after the trial still pays the notice you set, up to 3 months, so a mid-year move to a new centre does not hit you overnight.</p>
         </article>
       </div>
     </section>
