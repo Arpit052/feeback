@@ -1,6 +1,8 @@
 # FeeBack
 
-**Coaching fees that come back when a student leaves.** A Soroban contract on Stellar holds the fee and pays the institute one month at a time. When a student leaves, the unused months go back in the same transaction, after a short notice the institute set upfront. The rules protect the family and the institute.
+![FeeBack: coaching fees that come back](docs/cover.jpg)
+
+**Coaching fees that come back when a student leaves.** A Soroban contract on Stellar holds the year's fee and pays the institute on the first day of each month. When a student leaves, the months that have not begun go back to the family in the same transaction, after a notice period the institute set upfront.
 
 [![tests and testnet](https://github.com/Arpit052/feeback/actions/workflows/testnet.yml/badge.svg)](https://github.com/Arpit052/feeback/actions/workflows/testnet.yml)
 [![daily testnet check](https://github.com/Arpit052/feeback/actions/workflows/keep-alive.yml/badge.svg)](https://github.com/Arpit052/feeback/actions/workflows/keep-alive.yml)
@@ -27,7 +29,7 @@ The money sits with the institute, so the refund depends on the institute. FeeBa
 2. **The parent pays the whole fee into the contract,** not to the institute. Nobody can move it by hand, not the institute and not FeeBack.
 3. **The institute is paid each month's fee on that month's first day.** Month 1 is paid the moment the parent enrolls. Later months can be collected from their first day, never earlier. Anyone can trigger the payout, so it never depends on one party being online.
 4. **If the student leaves during the trial,** only the current month counts. **After the trial,** the institute also keeps the notice months. Every later month goes back to the parent in the same transaction, and nobody's permission is needed.
-5. **If the institute closes the course,** it keeps only the months it finished, and any family can be refunded without the institute's signature.
+5. **If the institute closes the course,** no new month begins. It keeps the months already paid, and any family can be refunded without the institute's signature.
 
 Example: ₹8,000 a month for 12 months, a 2-month trial and 1 month of notice. The student leaves in July. The institute keeps ₹40,000 (April to July, plus August as notice) and ₹56,000 goes back to the family at once.
 
@@ -43,6 +45,12 @@ A refund-anytime rule protects parents but leaves the institute exposed: it hire
 
 The trial gives the family time to judge the coaching without risk. The notice gives the institute time to plan, and it makes families think before leaving on a whim. With 3 months of notice, a student who leaves in month 9 or later still pays for the full year. Paying each month on its first day keeps the institute's cash coming in the way it is used to, and a month that has begun is always the institute's, even if the student leaves halfway through it. Both are capped in the contract and both are time-based, so nothing needs an arbiter. With no notice period, FeeBack matches the 2024 guidelines' pro-rata rule exactly.
 
+## Screens
+
+| Institute: list a course | Parent: the fee passbook |
+|---|---|
+| ![Institute form with fee, months, trial and notice](docs/institute.jpg) | ![Parent passbook in month 4, showing what leaving would return](docs/parent.jpg) |
+
 ## Try it in two minutes
 
 1. Open the [live app](https://feeback-4cyu.onrender.com) and go to **For institutes**. List a course with 1-minute months.
@@ -56,13 +64,13 @@ Each browser gets two test wallets, one per role, funded with free testnet XLM, 
 | | Why they would use it |
 |---|---|
 | **Parents** | Paying upfront stops being a gamble. Leaving is a decision about the student, and the refund needs nobody's approval. |
-| **Institutes** | Parents say yes to a full-year fee more easily. Each month's fee is collectable the moment the month ends. A notice period of their choice protects them from sudden mid-year exits. |
+| **Institutes** | Parents say yes to a full-year fee more easily. Each month's fee arrives on its first day, and the money for the rest of the year is already locked in. A notice period of their choice protects them from sudden mid-year exits. |
 
 **Business model (proposal):** a small fee per enrolment, paid by the institute.
 
 **Path to real money:** the parent pays by UPI, a licensed on-ramp turns rupees into a stablecoin such as USDC on Stellar, the contract runs exactly as on testnet, and refunds go back to the parent's bank through an off-ramp. The contract already takes any Stellar token, so moving from test XLM to USDC is a configuration change, not a rewrite. A launch still needs licensed on- and off-ramp partners in India (Stellar anchors already handle this in other countries) and a legal review under Indian payment and crypto rules. Until then, the realistic first market is institutes and families that already hold stablecoins, or a regulated escrow partner running the same rules.
 
-**Why Stellar:** fees are a fraction of a cent, so monthly payouts of small amounts make sense; ledgers close in about 5 seconds, so a refund lands while the parent is still on the page; and USDC and local on- and off-ramps already exist on the network.
+**Why Stellar:** network fees are low enough for a small payout every month, ledgers close in about 5 seconds so a refund lands while the parent is still on the page, and USDC and local on- and off-ramps already exist on the network.
 
 **Beyond coaching:** the same contract works for any service paid in advance and delivered month by month, such as hostels, gyms or school fees. We start with coaching because the problem, the rule and the evidence are clearest there.
 
@@ -73,7 +81,7 @@ sequenceDiagram
     participant P as Parent
     participant C as FeeBack contract
     participant I as Institute
-    I->>C: create_course(fee, months, month length)
+    I->>C: create_course(fee, months, trial, notice)
     P->>C: enroll(course), pays fee × months
     C->>I: month 1, at once
     Note over C: holds the rest
@@ -82,7 +90,7 @@ sequenceDiagram
         C->>I: that month's fee
     end
     P->>C: leave(enrollment)
-    C->>I: notice months, if any
+    C->>I: the current month and notice, if not yet paid
     C->>P: every later month
 ```
 
@@ -101,10 +109,10 @@ Events: `Enrolled`, `Released`, `Refunded`, `Closed`. Errors are typed (`BadCour
 
 ## Tests and checks
 
-- **20 contract tests** ([test.rs](contracts/feeback/src/test.rs)), including:
+- **21 contract tests** ([test.rs](contracts/feeback/src/test.rs)), including:
   - a **randomised test** that builds 250 random courses (fee, length, trial, notice, month length) with up to four families each, runs 20 random collect, leave and close actions on each, and checks every result against the rules worked out independently. After every step the contract's balance must equal what it still holds for families, and the institute's must equal what it was paid. At the end everyone leaves and the contract must be empty. Breaking any rule in the contract makes it fail.
-  - leaving in every month 0–13, with and without a trial and notice, signatures for each call, closing, overflow, events, and storage being kept alive. They also cover signatures for each call, a parent trying to close a course, refunds after closing without signatures, payouts stopping at the close date, two courses staying separate, a parent without enough money, overflow, and events.
-- **10 app tests** ([util.test.ts](web/test/util.test.ts)). They run the same month-by-month cases as the contract tests against the numbers shown on screen, and check that terms, errors and amounts read correctly.
+  - leaving in every month 0–13, with and without a trial and notice; month 1 paid at enrolment and each later month on its first day; closing mid-month; signatures for each call; a parent trying to close a course; refunds after closing without signatures; two courses staying separate; a parent without enough money; overflow; events; and storage being kept alive.
+- **11 app tests** ([util.test.ts](web/test/util.test.ts)). They run the same month-by-month cases as the contract tests against the numbers shown on screen, and check that terms, errors and amounts read correctly.
 - **12 browser tests** ([app.spec.ts](web/e2e/app.spec.ts)) in Chrome with an in-memory chain: listing, paying, leaving in the trial and after it, changing your mind, collecting, closing and refunding, a closed course refusing students, an unknown token refusing payment, a wrong link, Freighter missing, and phone layout.
 - **On every push** ([testnet.yml](.github/workflows/testnet.yml)): `cargo fmt`, `clippy -D warnings`, contract tests, app tests and browser tests run. The contract is redeployed only if its code changed. Then the full story runs on testnet with fresh accounts, [PROOF.md](PROOF.md) is updated, and the site build is checked.
 - **Every day** ([keep-alive.yml](.github/workflows/keep-alive.yml)): the contract's storage lifetime on testnet is extended, and the full story runs again, so the live app keeps working after submission.
