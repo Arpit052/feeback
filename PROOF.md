@@ -1,15 +1,15 @@
 # Testnet proof
 
-Contract: [CBE7SPAASVUK2AMCDLPMXHKQXWFZUC27BQ4NJLJ3GN5Q6YTREBQXISID](https://stellar.expert/explorer/testnet/contract/CBE7SPAASVUK2AMCDLPMXHKQXWFZUC27BQ4NJLJ3GN5Q6YTREBQXISID)
+Contract: [CBY6BCJA6GJVW2L7KVZDJN53X3EIMAE35OHDIQZBVZ2INGRHNBUBBEOI](https://stellar.expert/explorer/testnet/contract/CBY6BCJA6GJVW2L7KVZDJN53X3EIMAE35OHDIQZBVZ2INGRHNBUBBEOI)
 
-Wasm hash: `42331e3e3ff7108650d67482117b9ccb996e3eda8f16371718556d0ac2a340bf`
+Wasm hash: `7abf560780bfe6d7f08966b46be97d3b3e746e475be3481b748e4c5dcda263f8`
 
 | Step | Transaction |
 |---|---|
-| An institute lists a 12-month course at 100 XLM a month, with a 2-month trial and 1 month of notice | [a7881505…](https://stellar.expert/explorer/testnet/tx/a78815059671141b79aa0893370feb05dfbaf4a79ad1efdcf4dee25475622008) |
-| A parent pays the full 1,200 XLM into the contract | [d88ca715…](https://stellar.expert/explorer/testnet/tx/d88ca715f48d11477100ed70d98f0f89730032e4ea17e1ecb81acdc2cc5e198d) |
-| A second parent pays the full 1,200 XLM | [e71f50ca…](https://stellar.expert/explorer/testnet/tx/e71f50cab52adf2fda242dfe9920000e5f0645202121bb74a7e0239940f9fe35) |
-| The institute collects 200 XLM for two months taught | [3cc0eef7…](https://stellar.expert/explorer/testnet/tx/3cc0eef7864692d44e964681d9ebcbd84e5347713e2c0ad7c451337439702f8f) |
-| In month 3, after the trial, the first student leaves: the institute keeps month 3 and 1 month of notice, and 800 XLM goes back to the parent | [08310df6…](https://stellar.expert/explorer/testnet/tx/08310df60d07a87357a823bf1738ae710b153ff9704ee61d73f58e123a79950c) |
-| The institute shuts the course | [bc66a9ad…](https://stellar.expert/explorer/testnet/tx/bc66a9adf5bc2bc1e37318dcce94ca9177cbc716d520f32877f92d9c5aa4960b) |
-| Anyone refunds the second family for every month not taught, with no notice because the institute closed the course | [1894b482…](https://stellar.expert/explorer/testnet/tx/1894b482986400290adcbfb00f69cf132919b1eb848f092c17970b1013ea2523) |
+| An institute lists a 12-month course at 100 XLM a month, with a 2-month trial and 1 month of notice | [5db98c00…](https://stellar.expert/explorer/testnet/tx/5db98c004e400550537a528d6eb056e6ab3fa633a9679cfca76f5af2ffd280d2) |
+| A parent pays the full 1,200 XLM into the contract, and month 1's 100 XLM goes to the institute at once | [40841eab…](https://stellar.expert/explorer/testnet/tx/40841eab9175ea6b49d084c9cadf3b5ee3a872ed4eae20bd00275f4e91426360) |
+| A second parent pays the full 1,200 XLM | [e24e80ff…](https://stellar.expert/explorer/testnet/tx/e24e80fff04d020f24bc2f9c40d86700279e9792962ec495cefd12cecf7de64a) |
+| On the first day of month 3, the institute collects 200 XLM for months 2 and 3 | [ad659652…](https://stellar.expert/explorer/testnet/tx/ad65965282d34ac520b044f855caaefb7c9336ca0c8f04f95278c7e878bbdbd2) |
+| In month 3, after the trial, the first student leaves: the institute keeps month 3 and 1 month of notice, and 800 XLM goes back to the parent | [f5cc5b46…](https://stellar.expert/explorer/testnet/tx/f5cc5b461deef2608eb515acd728ba9580586fc7fb268ff47ec73b77c1fb2a09) |
+| The institute shuts the course | [33bc927c…](https://stellar.expert/explorer/testnet/tx/33bc927c2d5f5dea6010864a9ef1f6d42eae90fac7a9dae25380ddd04fd6ba01) |
+| Anyone refunds the second family for every month not taught, with no notice because the institute closed the course | [12af498f…](https://stellar.expert/explorer/testnet/tx/12af498f85b9f9d9da1b7790d85d7260505fe04e7500fa602c5d3ec98f7787ab) |
