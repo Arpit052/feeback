@@ -8,6 +8,7 @@
 [![daily testnet check](https://github.com/Arpit052/feeback/actions/workflows/keep-alive.yml/badge.svg)](https://github.com/Arpit052/feeback/actions/workflows/keep-alive.yml)
 
 - **Live app:** https://feeback-4cyu.onrender.com
+- **Demo video (2:42):** https://youtu.be/v7UuRRUnask
 - **Contract on testnet:** [`CBY6BCJA6GJVW2L7KVZDJN53X3EIMAE35OHDIQZBVZ2INGRHNBUBBEOI`](https://stellar.expert/explorer/testnet/contract/CBY6BCJA6GJVW2L7KVZDJN53X3EIMAE35OHDIQZBVZ2INGRHNBUBBEOI)
 - **Transaction proof:** [PROOF.md](PROOF.md), rewritten by CI on every push
 
